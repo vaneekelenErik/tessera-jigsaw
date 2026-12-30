@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
   FolderOpen,
@@ -38,11 +39,15 @@ export function ProfileMenu({
 }: ProfileMenuProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const nudgeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menuOpen && !showSaveNudge) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (anchorRef.current && !anchorRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideAnchor = Boolean(anchorRef.current?.contains(target));
+      const insideNudge = Boolean(nudgeRef.current?.contains(target));
+      if (!insideAnchor && !insideNudge) {
         if (menuOpen) setMenuOpen(false);
         if (showSaveNudge) onDismissSaveNudge?.();
       }
@@ -107,50 +112,56 @@ export function ProfileMenu({
         )}
       </button>
 
-      {/* Post-start gentle save callout anchored right below the top-right Profile icon */}
-      {!user && showSaveNudge && !menuOpen && (
-        <div
-          id="profile-save-nudge"
-          className="profile-save-nudge"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="profile-save-nudge-top">
-            <span className="profile-save-nudge-title">
-              <Sparkles size={13} /> Save your progress?
-            </span>
-            <button
-              type="button"
-              className="profile-nudge-dismiss"
-              onClick={onDismissSaveNudge}
-              aria-label="Dismiss save reminder"
-            >
-              <X size={13} />
-            </button>
-          </div>
-          <p className="profile-save-nudge-copy">
-            Sign up or log in to keep this puzzle synced across your devices.
-          </p>
-          <div className="profile-save-nudge-actions">
-            <button
-              type="button"
-              id="btn-nudge-signup"
-              className="btn-primary-xs"
-              onClick={() => handleOpenAuthMode('signup')}
-            >
-              Sign Up
-            </button>
-            <button
-              type="button"
-              id="btn-nudge-login"
-              className="profile-nudge-secondary"
-              onClick={() => handleOpenAuthMode('login')}
-            >
-              Log In
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Post-start gentle save callout portaled to body so tray backdrop-filter/transform never traps fixed positioning */}
+      {!user &&
+        showSaveNudge &&
+        !menuOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={nudgeRef}
+            id="profile-save-nudge"
+            className="profile-save-nudge"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="profile-save-nudge-top">
+              <span className="profile-save-nudge-title">
+                <Sparkles size={13} /> Save your progress?
+              </span>
+              <button
+                type="button"
+                className="profile-nudge-dismiss"
+                onClick={onDismissSaveNudge}
+                aria-label="Dismiss save reminder"
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <p className="profile-save-nudge-copy">
+              Sign up or log in to keep this puzzle synced across your devices.
+            </p>
+            <div className="profile-save-nudge-actions">
+              <button
+                type="button"
+                id="btn-nudge-signup"
+                className="btn-primary-xs"
+                onClick={() => handleOpenAuthMode('signup')}
+              >
+                Sign Up
+              </button>
+              <button
+                type="button"
+                id="btn-nudge-login"
+                className="profile-nudge-secondary"
+                onClick={() => handleOpenAuthMode('login')}
+              >
+                Log In
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Profile Option Panel */}
       {menuOpen && (

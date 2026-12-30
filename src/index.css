@@ -3030,11 +3030,11 @@ input {
   opacity: 0.86;
 }
 
-/* Post-start gentle save callout under top-right Profile icon */
+/* Post-start gentle save callout portaled to viewport (top-right on desktop, above bottom HUD on mobile) */
 .profile-save-nudge {
-  position: absolute;
-  top: calc(100% + 12px);
-  right: 0;
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
   width: 248px;
   padding: 12px 13px;
   border-radius: 14px;
