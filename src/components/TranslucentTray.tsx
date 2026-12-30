@@ -189,9 +189,29 @@ export function TranslucentTray({
 
   // Virtualization scroll tracking
   const drawerRef = useRef<HTMLDivElement | null>(null);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportDims, setViewportDims] = useState({ width: 420, height: 260 });
+
+  // Direct-manipulation bottom-center (top dock) / left-center (side dock) drag handle state
+  const [customOpenHeight, setCustomOpenHeight] = useState<number | null>(null);
+  const [liveDragHeight, setLiveDragHeight] = useState<number | null>(null);
+  const [customSideWidth, setCustomSideWidth] = useState<number | null>(null);
+  const [liveDragWidth, setLiveDragWidth] = useState<number | null>(null);
+  const handleDragRef = useRef<{
+    pointerId: number;
+    axis: 'y' | 'x';
+    startCoord: number;
+    startSize: number;
+    collapsedSize: number;
+    lastCoord: number;
+    lastTime: number;
+    velocity: number;
+    moved: boolean;
+    wasOpen: boolean;
+  } | null>(null);
+  const suppressHandleClickRef = useRef(false);
 
   // Active tray-to-tray or tray-to-board drag gesture tracking
   const dragAttemptRef = useRef<{
@@ -264,21 +284,28 @@ export function TranslucentTray({
 
   const activeTray = sortedTrays.find((t) => t.id === activeTrayId) ?? sortedTrays[0] ?? null;
 
+  // Reveal drawer body live as soon as the player pulls the handle down from collapsed
+  const collapsedBarHeight = (tabBarRef.current?.offsetHeight ?? 48) + 20;
+  const showBody =
+    isOpen ||
+    (dockMode === 'top' && liveDragHeight !== null && liveDragHeight > collapsedBarHeight + 16) ||
+    (dockMode === 'right' && liveDragWidth !== null && liveDragWidth > 265);
+
   // Measure scroll viewport for grid virtualization (handles 800 pieces effortlessly)
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !isOpen) return;
+    if (!el || !showBody) return;
     const update = () => {
       setViewportDims({
         width: Math.max(160, el.clientWidth),
-        height: Math.max(120, el.clientHeight),
+        height: Math.max(100, el.clientHeight),
       });
     };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isOpen, dockMode]);
+  }, [showBody, dockMode]);
 
   // Reset scroll when switching tabs
   useEffect(() => {
@@ -525,15 +552,172 @@ export function TranslucentTray({
     return sortedTrays.find((t) => t.id === trayDragGhost.overTabId)?.label ?? null;
   }, [trayDragGhost, sortedTrays]);
 
+  // Direct-manipulation drag handle handlers (pull down to slide open, push up to close, or drag to resize)
+  const handleResizePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const shellRect = drawerRef.current?.getBoundingClientRect();
+    const isTop = dockMode === 'top';
+    const collapsedSize = isTop ? (tabBarRef.current?.offsetHeight ?? 48) + 20 : 240;
+    const startSize = shellRect ? (isTop ? shellRect.height : shellRect.width) : collapsedSize;
+    const startCoord = isTop ? e.clientY : e.clientX;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore synthetic events
+    }
+
+    handleDragRef.current = {
+      pointerId: e.pointerId,
+      axis: isTop ? 'y' : 'x',
+      startCoord,
+      startSize,
+      collapsedSize,
+      lastCoord: startCoord,
+      lastTime: performance.now(),
+      velocity: 0,
+      moved: false,
+      wasOpen: isOpen,
+    };
+  };
+
+  const handleResizePointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = handleDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const coord = drag.axis === 'y' ? e.clientY : e.clientX;
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastTime);
+    const deltaSinceLast = coord - drag.lastCoord;
+    drag.velocity = drag.velocity * 0.4 + (deltaSinceLast / dt) * 0.6;
+    drag.lastCoord = coord;
+    drag.lastTime = now;
+
+    if (!drag.moved && Math.abs(coord - drag.startCoord) >= 6) {
+      drag.moved = true;
+      suppressHandleClickRef.current = true;
+    }
+    if (!drag.moved) return;
+
+    if (drag.axis === 'y') {
+      const maxH = Math.min(540, Math.round(window.innerHeight * 0.68));
+      const nextH = Math.max(drag.collapsedSize, Math.min(maxH, drag.startSize + (coord - drag.startCoord)));
+      setLiveDragHeight(nextH);
+    } else {
+      const maxW = Math.min(520, Math.round(window.innerWidth * 0.52));
+      // Pulling leftwards increases right-docked rail width
+      const nextW = Math.max(drag.collapsedSize, Math.min(maxW, drag.startSize - (coord - drag.startCoord)));
+      setLiveDragWidth(nextW);
+    }
+  };
+
+  const handleResizePointerUpOrCancel = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = handleDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    handleDragRef.current = null;
+
+    if (!drag.moved) {
+      setLiveDragHeight(null);
+      setLiveDragWidth(null);
+      return;
+    }
+
+    const coord = drag.axis === 'y' ? e.clientY : e.clientX;
+
+    if (drag.axis === 'y') {
+      const maxH = Math.min(540, Math.round(window.innerHeight * 0.68));
+      const minOpenH = Math.max(drag.collapsedSize + 100, 175);
+      const finalH = Math.max(drag.collapsedSize, Math.min(maxH, drag.startSize + (coord - drag.startCoord)));
+      setLiveDragHeight(null);
+
+      // Flick UP or pushed close to the top bar -> snap shut cleanly
+      if (drag.velocity < -0.35 || finalH < drag.collapsedSize + 70) {
+        setIsOpen(false);
+      } else if (!drag.wasOpen && drag.velocity > 0.35 && finalH < minOpenH) {
+        // Quick flick DOWN from collapsed -> open to remembered or default height
+        setIsOpen(true);
+      } else {
+        setIsOpen(true);
+        setCustomOpenHeight(Math.max(minOpenH, Math.min(maxH, Math.round(finalH))));
+      }
+    } else {
+      const maxW = Math.min(520, Math.round(window.innerWidth * 0.52));
+      const minOpenW = 280;
+      const finalW = Math.max(drag.collapsedSize, Math.min(maxW, drag.startSize - (coord - drag.startCoord)));
+      setLiveDragWidth(null);
+
+      // Flick RIGHT or pushed narrow -> collapse side rail
+      if (drag.velocity > 0.35 || finalW < drag.collapsedSize + 40) {
+        setIsOpen(false);
+      } else {
+        setIsOpen(true);
+        setCustomSideWidth(Math.max(minOpenW, Math.min(maxW, Math.round(finalW))));
+      }
+    }
+
+    window.setTimeout(() => {
+      suppressHandleClickRef.current = false;
+    }, 0);
+  };
+
+  const handleResizeClick = () => {
+    if (suppressHandleClickRef.current) {
+      suppressHandleClickRef.current = false;
+      return;
+    }
+    setIsOpen((v) => !v);
+  };
+
+  const isResizing = liveDragHeight !== null || liveDragWidth !== null;
+
+  const shellStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (dockMode === 'top') {
+      if (liveDragHeight !== null) return { height: `${liveDragHeight}px` };
+      if (isOpen && customOpenHeight !== null) {
+        const clamped = Math.min(customOpenHeight, Math.round(window.innerHeight * 0.68));
+        return { height: `${clamped}px` };
+      }
+      return undefined;
+    }
+    if (liveDragWidth !== null) return { width: `${liveDragWidth}px` };
+    if (isOpen && customSideWidth !== null) {
+      return { width: `${Math.min(customSideWidth, Math.round(window.innerWidth * 0.52))}px` };
+    }
+    return undefined;
+  }, [dockMode, isOpen, liveDragHeight, customOpenHeight, liveDragWidth, customSideWidth]);
+
   return (
     <aside
       ref={drawerRef}
       id="translucent-tray-shell"
-      className={`tray-shell dock-${dockMode}${isOpen ? ' is-open' : ' is-collapsed'}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
+      className={`tray-shell dock-${dockMode}${showBody ? ' is-open' : ' is-collapsed'}${isResizing ? ' is-resizing' : ''}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
+      style={shellStyle}
       aria-label="Puzzle piece trays"
     >
+      {/* Left-Edge Slide Handle when docked to Right Side Rail */}
+      {dockMode === 'right' && (
+        <button
+          type="button"
+          id="tray-drag-handle"
+          className="tray-drag-handle-side"
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUpOrCancel}
+          onPointerCancel={handleResizePointerUpOrCancel}
+          onClick={handleResizeClick}
+          title={isOpen ? 'Drag to resize or push right to close' : 'Pull left or tap to open tray'}
+          aria-label={isOpen ? 'Drag to resize or close tray' : 'Drag or tap to open tray'}
+        >
+          <span className="tray-drag-pill" aria-hidden="true" />
+        </button>
+      )}
+
       {/* Compact Tab Bar (always visible & acts as drop targets for board pieces AND tray-to-tray sorting) */}
       <div
+        ref={tabBarRef}
         className="tray-tab-bar"
         data-tray-bar-fallback-id={activeTray?.id ?? ''}
       >
@@ -613,7 +797,7 @@ export function TranslucentTray({
       </div>
 
       {/* Expandable Frosted-Glass Drawer Body (also accepts board piece drops anywhere inside!) */}
-      {isOpen && (
+      {showBody && (
         <div
           className={`tray-drawer-body${isBodyDropTarget ? ' is-body-drop-target' : ''}`}
           data-tray-body-drop-id={activeTray?.id ?? ''}
@@ -986,6 +1170,25 @@ export function TranslucentTray({
             </div>
           )}
         </div>
+      )}
+
+      {/* Centered Bottom Slide / Push / Resize Handle (Top Pull-Down Drawer) */}
+      {dockMode === 'top' && (
+        <button
+          type="button"
+          id="tray-drag-handle"
+          className="tray-drag-handle"
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUpOrCancel}
+          onPointerCancel={handleResizePointerUpOrCancel}
+          onClick={handleResizeClick}
+          title={isOpen ? 'Drag to resize, push up to close, or tap to collapse' : 'Pull down or tap to open tray'}
+          aria-label={isOpen ? 'Slide handle: drag to resize or push up to close tray' : 'Slide handle: pull down or tap to open tray'}
+          aria-expanded={isOpen}
+        >
+          <span className="tray-drag-pill" aria-hidden="true" />
+        </button>
       )}
 
       {trayDragGhost && (
