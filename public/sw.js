@@ -1,8 +1,8 @@
-// Offline-first PWA Service Worker for Tessera Jigsaw Studio
-const CACHE_NAME = 'tessera-jigsaw-v1';
-const SHELL_ASSETS = [
-  '/',
-  '/index.html',
+// Offline-capable PWA Service Worker for Tessera Jigsaw Studio
+// Network-first for HTML navigations so new deployments appear immediately,
+// Cache-first for immutable content-hashed Vite bundles and static media.
+const CACHE_NAME = 'tessera-jigsaw-v2';
+const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/icon.svg',
   '/samples/alpine-village.jpg',
@@ -12,7 +12,10 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -33,19 +36,40 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/sw.js') return;
 
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req)
+  // Network-first for HTML navigations so live deploys are never stuck on stale index.html
+  const isNavigation =
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html');
+
+  if (isNavigation) {
+    event.respondWith(
+      fetch(req, { cache: 'no-cache' })
         .then((resp) => {
           if (resp && resp.status === 200 && resp.type === 'basic') {
             const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           }
           return resp;
         })
-        .catch(() => caches.match('/index.html'));
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
+
+  // Cache-first for content-hashed /assets/* bundles and static media
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((resp) => {
+        if (resp && resp.status === 200 && resp.type === 'basic') {
+          const copy = resp.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return resp;
+      });
     })
   );
 });
