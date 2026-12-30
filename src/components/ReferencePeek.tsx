@@ -22,8 +22,11 @@ export function ReferencePeek({
   const [pipLarge, setPipLarge] = useState(false);
   const [isHoldingGhost, setIsHoldingGhost] = useState(false);
   const [pipPos, setPipPos] = useState(() => ({
-    x: 18,
-    y: typeof window !== 'undefined' ? Math.max(88, window.innerHeight - 310) : 180,
+    x: 12,
+    y:
+      typeof window !== 'undefined'
+        ? Math.max(72, Math.min(window.innerHeight - 260, Math.round(window.innerHeight * 0.42)))
+        : 180,
   }));
 
   const holdTimerRef = useRef<number | null>(null);
@@ -69,8 +72,9 @@ export function ReferencePeek({
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       if (!dragRef.current) return;
-      const nx = Math.max(8, Math.min(window.innerWidth - 180, dragRef.current.origX + (e.clientX - dragRef.current.startX)));
-      const ny = Math.max(68, Math.min(window.innerHeight - 140, dragRef.current.origY + (e.clientY - dragRef.current.startY)));
+      const minW = Math.min(200, window.innerWidth - 24);
+      const nx = Math.max(8, Math.min(window.innerWidth - minW - 8, dragRef.current.origX + (e.clientX - dragRef.current.startX)));
+      const ny = Math.max(56, Math.min(window.innerHeight - 150, dragRef.current.origY + (e.clientY - dragRef.current.startY)));
       setPipPos({ x: nx, y: ny });
     };
     const onUp = () => {
@@ -78,9 +82,11 @@ export function ReferencePeek({
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, []);
 
@@ -94,6 +100,7 @@ export function ReferencePeek({
         onPointerUp={handleThumbPointerUpOrLeave}
         onPointerCancel={handleThumbPointerUpOrLeave}
         onPointerLeave={handleThumbPointerUpOrLeave}
+        onContextMenu={(e) => e.preventDefault()}
         onClick={handleThumbClick}
         title="Hold to ghost over board · Tap for floating preview"
         aria-label="Reference image peek: hold for board overlay or tap for preview window"
@@ -101,7 +108,7 @@ export function ReferencePeek({
         <img src={imageUrl} alt={title} className="reference-peek-thumb" draggable={false} />
         <span className="reference-peek-badge">
           <Eye size={11} />
-          <span>{isHoldingGhost ? 'Peeking' : 'Peek'}</span>
+          <span className="reference-peek-label">{isHoldingGhost ? 'Peeking' : 'Peek'}</span>
         </span>
       </button>
 

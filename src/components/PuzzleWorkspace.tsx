@@ -86,10 +86,16 @@ export function PuzzleWorkspace({
   const [syncStatus, setSyncStatus] = useState<'saving' | 'saved' | 'error'>('saved');
   const [showSaveNudge, setShowSaveNudge] = useState(false);
 
-  const [viewportWidth, setViewportWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
-  const [dockMode, setDockMode] = useState<TrayDockMode>('top');
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+  const [dockMode, setDockMode] = useState<TrayDockMode>(() => {
+    if (typeof window !== 'undefined' && window.innerHeight < 520 && window.innerWidth >= 640) {
+      return 'right';
+    }
+    return 'top';
+  });
 
   const boardRef = useRef<PixiBoardHandle | null>(null);
   const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -162,18 +168,30 @@ export function PuzzleWorkspace({
     prevSavedRef.current = isSavedToCloud;
   }, [isSavedToCloud, showToast]);
 
-  // Track viewport width to enable side-docking on tablet/desktop landscape (>= 860px)
+  // Track viewport size & orientation to enable side-docking on landscape phones, tablets, and desktop
   useEffect(() => {
     const onResize = () => {
       const w = window.innerWidth;
-      setViewportWidth(w);
-      if (w < 860) setDockMode('top');
+      const h = window.innerHeight;
+      setViewport({ width: w, height: h });
+      const supportsSide = w >= 860 || (w >= 640 && h < 520 && w > h * 1.15);
+      if (!supportsSide) {
+        setDockMode('top');
+      } else if (h < 520 && w >= 640) {
+        setDockMode('right');
+      }
     };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
   }, []);
 
-  const canSideDock = viewportWidth >= 860;
+  const canSideDock =
+    viewport.width >= 860 ||
+    (viewport.width >= 640 && viewport.height < 520 && viewport.width > viewport.height * 1.15);
 
   // Persist every state change debounced when signed in & synced, and keep App's live snapshot current.
   const commitState = useCallback(
@@ -241,6 +259,10 @@ export function PuzzleWorkspace({
 
   const handleIntroFinished = useCallback(() => {
     commitState((prev) => ({ ...prev, hasPlayedIntro: true }));
+    // Once the post-intro tray slides into view, gently frame the board in the unobstructed area
+    window.setTimeout(() => {
+      boardRef.current?.fitToScreen();
+    }, 280);
   }, [commitState]);
 
   // Rock-solid bounding-rect hit-testing for tray tabs, open tray drawer body, and tray bar fallback.
@@ -807,7 +829,7 @@ export function PuzzleWorkspace({
         aria-hidden={isIntroActive || undefined}
       >
         {/* Left: Back + Title + Progress + Timer */}
-        <div className="hud-cluster">
+        <div className="hud-cluster hud-info-cluster">
           <button
             type="button"
             id="btn-back-to-studio"
@@ -824,7 +846,7 @@ export function PuzzleWorkspace({
               <strong className="mono-num">{puzzleState.completed ? 100 : progress.progressPercent}%</strong>
               <span className="hud-sep">·</span>
               <span className="mono-num">{formatDuration(puzzleState.elapsedSeconds)}</span>
-              <span className="hud-sep">·</span>
+              <span className="hud-sep hud-save-sep">·</span>
               {isSavedToCloud ? (
                 <span
                   className={`hud-sync-pill is-${syncStatus}`}
@@ -862,7 +884,7 @@ export function PuzzleWorkspace({
           <div className="hud-zoom-group">
             <button
               type="button"
-              className="hud-icon-btn"
+              className="hud-icon-btn hud-zoom-step-btn"
               onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
               title="Zoom out (-)"
               aria-label="Zoom out"
@@ -875,13 +897,14 @@ export function PuzzleWorkspace({
               className="hud-zoom-readout mono-num"
               onClick={() => boardRef.current?.fitToScreen()}
               title="Fit board to screen (0 or F)"
+              aria-label={`Fit board to screen (${zoomPercent}% zoom)`}
             >
-              <Maximize size={12} />
-              <span>{zoomPercent}%</span>
+              <Maximize size={13} />
+              <span className="hud-zoom-pct">{zoomPercent}%</span>
             </button>
             <button
               type="button"
-              className="hud-icon-btn"
+              className="hud-icon-btn hud-zoom-step-btn"
               onClick={() => boardRef.current?.zoomBy(1.2)}
               title="Zoom in (+)"
               aria-label="Zoom in"
@@ -903,6 +926,7 @@ export function PuzzleWorkspace({
                   showToast('Spread loose pieces around the edges');
                 }}
                 title="Push loose pieces clear of connected sections"
+                aria-label="Tidy loose pieces around edges"
               >
                 <Sparkles size={14} />
                 <span className="hide-xs">Tidy</span>
@@ -937,6 +961,7 @@ export function PuzzleWorkspace({
                   showToast('Switched to direct drag');
                 }}
                 title="Tap-to-Place mode is on — click to switch back to direct drag"
+                aria-label="Exit Tap-to-Place mode"
               >
                 <Hand size={14} />
                 <span className="hide-xs">Tap-Place</span>
@@ -947,7 +972,7 @@ export function PuzzleWorkspace({
 
           <span className="hud-divider" />
 
-          {/* Table Preferences Popover (Mat, Sound, Tap-to-Place, Tray Position) */}
+          {/* Table Preferences Popover (Mat, Zoom on mobile, Sound, Tap-to-Place, Tray Position) */}
           <div ref={settingsAnchorRef} className="table-settings-anchor">
             <button
               type="button"
@@ -957,6 +982,7 @@ export function PuzzleWorkspace({
               aria-haspopup="dialog"
               onClick={() => setTableSettingsOpen((v) => !v)}
               title="Table settings (mat color, sound, placement mode)"
+              aria-label="Table settings"
             >
               <SlidersHorizontal size={14} />
               <span className="hide-xs">Table</span>
@@ -990,6 +1016,40 @@ export function PuzzleWorkspace({
                         <span>{m.label}</span>
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* One-handed mobile zoom controls (complementing native pinch-zoom) */}
+                <div className="table-pref-row table-pref-mobile-only">
+                  <div className="table-pref-text">
+                    <span className="table-pref-label">Board zoom</span>
+                    <span className="table-pref-sub">Or pinch with two fingers</span>
+                  </div>
+                  <div className="table-pref-zoom-controls">
+                    <button
+                      type="button"
+                      className="table-pref-zoom-btn"
+                      onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
+                      aria-label="Zoom out"
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="table-pref-zoom-fit mono-num"
+                      onClick={() => boardRef.current?.fitToScreen()}
+                      aria-label="Reset zoom to fit board"
+                    >
+                      {zoomPercent}%
+                    </button>
+                    <button
+                      type="button"
+                      className="table-pref-zoom-btn"
+                      onClick={() => boardRef.current?.zoomBy(1.2)}
+                      aria-label="Zoom in"
+                    >
+                      <Plus size={14} />
+                    </button>
                   </div>
                 </div>
 

@@ -540,12 +540,32 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       const fitToScreen = () => {
         const vw = host.clientWidth || window.innerWidth;
         const vh = host.clientHeight || window.innerHeight;
-        // Account for top HUD & tray tab bar (~72px) and bottom controls (~56px)
-        const marginX = vw < 640 ? 28 : 72;
-        const topSafe = 86;
-        const bottomSafe = 76;
-        const availW = Math.max(200, vw - marginX * 2);
-        const availH = Math.max(200, vh - topSafe - bottomSafe);
+        const isCompactPhone = vw <= 680;
+        const isShortLandscape = vh < 520 && vw > vh;
+
+        let leftSafe = isCompactPhone ? 18 : 64;
+        let rightSafe = isCompactPhone ? 18 : 64;
+        let topSafe = isShortLandscape ? 16 : 84;
+        const bottomSafe = isShortLandscape ? 68 : 82;
+
+        // Frame board cleanly in the unobstructed play zone around the tray drawer
+        const trayEl = document.getElementById('translucent-tray-shell');
+        if (trayEl && !completedRef.current) {
+          const r = trayEl.getBoundingClientRect();
+          if (trayEl.classList.contains('dock-right')) {
+            rightSafe = Math.max(rightSafe, Math.min(vw - r.left + 16, vw * 0.44));
+            topSafe = Math.min(topSafe, isShortLandscape ? 16 : 28);
+          } else if (trayEl.classList.contains('dock-top')) {
+            if (isCompactPhone) {
+              topSafe = Math.max(topSafe, Math.min(r.bottom + 14, vh * 0.37));
+            } else {
+              topSafe = Math.max(topSafe, Math.min(r.bottom + 12, vh * 0.22));
+            }
+          }
+        }
+
+        const availW = Math.max(180, vw - leftSafe - rightSafe);
+        const availH = Math.max(160, vh - topSafe - bottomSafe);
 
         // If board has scattered pieces around perimeter, fit softly around board + padding
         const padFactor = settingsRef.current.initialPlacement === 'board_perimeter' ? 1.32 : 1.08;
@@ -557,8 +577,8 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           )
         );
         camera.scale = scale;
-        camera.x = vw / 2 - (baked.boardWidth * scale) / 2;
-        camera.y = topSafe + (vh - topSafe - bottomSafe) / 2 - (baked.boardHeight * scale) / 2;
+        camera.x = leftSafe + (availW - baked.boardWidth * scale) / 2;
+        camera.y = topSafe + (availH - baked.boardHeight * scale) / 2;
         applyCamera();
       };
 
@@ -1452,6 +1472,19 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         }
       };
 
+      let lastAspectLandscape = window.innerWidth > window.innerHeight;
+      let orientTimer: number | null = null;
+      const handleOrientationOrResize = () => {
+        const isLandscape = window.innerWidth > window.innerHeight;
+        if (isLandscape !== lastAspectLandscape) {
+          lastAspectLandscape = isLandscape;
+          if (orientTimer !== null) window.clearTimeout(orientTimer);
+          orientTimer = window.setTimeout(() => {
+            if (!destroyed) fitToScreen();
+          }, 140);
+        }
+      };
+
       canvas.addEventListener('pointerdown', handlePointerDown);
       window.addEventListener('pointermove', handlePointerMove);
       window.addEventListener('pointerup', handlePointerUpOrCancel);
@@ -1459,8 +1492,11 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       canvas.addEventListener('wheel', handleWheel, { passive: false });
       canvas.addEventListener('contextmenu', handleContextMenu);
       window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('resize', handleOrientationOrResize);
+      window.addEventListener('orientationchange', handleOrientationOrResize);
 
       cleanupListeners = () => {
+        if (orientTimer !== null) window.clearTimeout(orientTimer);
         canvas.removeEventListener('pointerdown', handlePointerDown);
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUpOrCancel);
@@ -1468,6 +1504,8 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         canvas.removeEventListener('wheel', handleWheel);
         canvas.removeEventListener('contextmenu', handleContextMenu);
         window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('resize', handleOrientationOrResize);
+        window.removeEventListener('orientationchange', handleOrientationOrResize);
       };
 
       // --- Shuffle Intro Animation (PRD 3.5) ---
