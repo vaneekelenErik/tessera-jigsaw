@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronUp,
   Frame,
+  Inbox,
   Merge,
   MoreHorizontal,
   PanelRight,
@@ -47,6 +48,7 @@ interface TranslucentTrayProps {
   selectedTapPieceId: number | null;
   dragHoverTrayId: string | null;
   dragHoverZone: 'tab' | 'body' | null;
+  looseBoardCount: number;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
     pieceId: number,
@@ -62,6 +64,7 @@ interface TranslucentTrayProps {
   onDeleteTray: (trayId: string) => void;
   onAutoSortUnsorted: () => void;
   onExtractRemainingEdges: () => void;
+  onReturnLooseToTrays: () => void;
 }
 
 const TILE_SIZE = 74;
@@ -154,6 +157,7 @@ export function TranslucentTray({
   selectedTapPieceId,
   dragHoverTrayId,
   dragHoverZone,
+  looseBoardCount,
   onSelectTapPiece,
   onDragOutPiece,
   onMovePieceToTray,
@@ -163,6 +167,7 @@ export function TranslucentTray({
   onDeleteTray,
   onAutoSortUnsorted,
   onExtractRemainingEdges,
+  onReturnLooseToTrays,
 }: TranslucentTrayProps) {
   const [isOpen, setIsOpen] = useState(true);
   const [activeTrayId, setActiveTrayId] = useState<string>(() => trays[0]?.id ?? '');
@@ -726,6 +731,25 @@ export function TranslucentTray({
                         <Trash2 size={14} />
                         <span>Delete tray (return to Unsorted)</span>
                       </button>
+                    )}
+
+                    {/* Return loose unplaced board pieces back into their origin trays */}
+                    {looseBoardCount > 0 && (
+                      <>
+                        <div className="tray-menu-divider" />
+                        <button
+                          type="button"
+                          id="btn-menu-return-loose"
+                          className="tray-menu-item"
+                          onClick={() => {
+                            onReturnLooseToTrays();
+                            setShowTrayMenu(false);
+                          }}
+                        >
+                          <Inbox size={14} />
+                          <span>Return loose board pieces ({looseBoardCount})</span>
+                        </button>
+                      </>
                     )}
 
                     {/* Mid-Game Flexibility (PRD 3.2): Never alters custom trays or board pieces */}

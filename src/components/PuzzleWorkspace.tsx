@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Hand,
+  Inbox,
   Maximize,
   Minus,
   Plus,
   RotateCw,
   Sparkles,
+  Undo2,
   Volume2,
   VolumeX,
   X,
@@ -59,7 +61,7 @@ export function PuzzleWorkspace({
   const [selectedTapPieceId, setSelectedTapPieceId] = useState<number | null>(null);
   const [boardDragOverTray, setBoardDragOverTray] = useState<BoardDragOverTrayInfo | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{ message: string; canUndo?: boolean } | null>(null);
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -72,13 +74,19 @@ export function PuzzleWorkspace({
 
   const saverRef = useRef(createDebouncedStateSaver(350));
   const toastTimerRef = useRef<number | null>(null);
+  const undoReturnSnapshotRef = useRef<PieceState[] | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
+  const showToast = useCallback((msg: string, options?: { canUndo?: boolean; durationMs?: number }) => {
+    const canUndo = Boolean(options?.canUndo);
+    if (!canUndo) {
+      undoReturnSnapshotRef.current = null;
+    }
+    setToastState({ message: msg, canUndo });
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 2400);
+      setToastState(null);
+      undoReturnSnapshotRef.current = null;
+    }, options?.durationMs ?? (canUndo ? 6500 : 2400));
   }, []);
 
   // Track viewport width to enable side-docking on tablet/desktop landscape (>= 860px)
@@ -233,7 +241,9 @@ export function PuzzleWorkspace({
         (prev) => ({
           ...prev,
           pieces: prev.pieces.map((p) =>
-            p.id === pieceId ? { ...p, location: 'tray', trayId: targetTrayId } : p
+            p.id === pieceId
+              ? { ...p, location: 'tray', trayId: targetTrayId, lastTrayId: targetTrayId }
+              : p
           ),
         }),
         true
@@ -285,9 +295,15 @@ export function PuzzleWorkspace({
         (prev) => ({
           ...prev,
           trays: prev.trays.filter((t) => t.id !== sourceTrayId),
-          pieces: prev.pieces.map((p) =>
-            p.location === 'tray' && p.trayId === sourceTrayId ? { ...p, trayId: targetTrayId } : p
-          ),
+          pieces: prev.pieces.map((p) => {
+            if (p.location === 'tray' && p.trayId === sourceTrayId) {
+              return { ...p, trayId: targetTrayId, lastTrayId: targetTrayId };
+            }
+            if (p.lastTrayId === sourceTrayId) {
+              return { ...p, lastTrayId: targetTrayId };
+            }
+            return p;
+          }),
         }),
         true
       );
@@ -324,9 +340,15 @@ export function PuzzleWorkspace({
           return {
             ...prev,
             trays: nextTrays,
-            pieces: prev.pieces.map((p) =>
-              p.location === 'tray' && p.trayId === trayId ? { ...p, trayId: unsortedId } : p
-            ),
+            pieces: prev.pieces.map((p) => {
+              if (p.location === 'tray' && p.trayId === trayId) {
+                return { ...p, trayId: unsortedId, lastTrayId: unsortedId };
+              }
+              if (p.lastTrayId === trayId) {
+                return { ...p, lastTrayId: unsortedId };
+              }
+              return p;
+            }),
           };
         },
         true
@@ -366,7 +388,7 @@ export function PuzzleWorkspace({
         trays: [...cur.trays, ...result.trays],
         pieces: cur.pieces.map((p) => {
           const assigned = result.assignments[p.id];
-          return assigned ? { ...p, trayId: assigned } : p;
+          return assigned ? { ...p, trayId: assigned, lastTrayId: assigned } : p;
         }),
       }),
       true
@@ -408,7 +430,9 @@ export function PuzzleWorkspace({
         return {
           ...cur,
           trays: nextTrays,
-          pieces: cur.pieces.map((p) => (edgeIds.has(p.id) ? { ...p, trayId: targetId } : p)),
+          pieces: cur.pieces.map((p) =>
+            edgeIds.has(p.id) ? { ...p, trayId: targetId, lastTrayId: targetId } : p
+          ),
         };
       },
       true
@@ -416,6 +440,126 @@ export function PuzzleWorkspace({
 
     audioEngine.playQuickSortZip();
     showToast(`Extracted ${edgeIds.size} border pieces into Edges tray`);
+  }, [commitState, showToast]);
+
+  // Count single unattached ("loose") pieces currently sitting on the board
+  const looseBoardCount = useMemo(() => {
+    const groupSizes = new Map<number, number>();
+    for (const p of puzzleState.pieces) {
+      if (p.location === 'board') {
+        groupSizes.set(p.groupId, (groupSizes.get(p.groupId) ?? 0) + 1);
+      }
+    }
+    let loose = 0;
+    for (const p of puzzleState.pieces) {
+      if (p.location === 'board' && (groupSizes.get(p.groupId) ?? 0) === 1) {
+        loose++;
+      }
+    }
+    return loose;
+  }, [puzzleState.pieces]);
+
+  // Auto-return all loose single board pieces back into their origin trays (leaving snapped clusters untouched!)
+  const handleReturnLooseToTrays = useCallback(() => {
+    const cur = stateRef.current;
+    const groupSizes = new Map<number, number>();
+    for (const p of cur.pieces) {
+      if (p.location === 'board') {
+        groupSizes.set(p.groupId, (groupSizes.get(p.groupId) ?? 0) + 1);
+      }
+    }
+
+    const looseIds = new Set<number>();
+    for (const p of cur.pieces) {
+      if (p.location === 'board' && (groupSizes.get(p.groupId) ?? 0) === 1) {
+        looseIds.add(p.id);
+      }
+    }
+
+    if (looseIds.size === 0) {
+      showToast('No loose pieces on the board to put back');
+      return;
+    }
+
+    // Save exact snapshot so player can one-tap Undo
+    undoReturnSnapshotRef.current = cur.pieces.map((p) => ({ ...p }));
+
+    commitState(
+      (prev) => {
+        let nextTrays = prev.trays;
+        const validTrayIds = new Set(nextTrays.map((t) => t.id));
+        const cornersTray = nextTrays.find((t) => t.type === 'corners');
+        const edgesTray = nextTrays.find((t) => t.type === 'edges');
+        let unsortedTray = nextTrays.find((t) => t.type === 'unsorted');
+
+        const ensureFallbackTrayId = (): string => {
+          if (unsortedTray) return unsortedTray.id;
+          if (nextTrays.length > 0) return nextTrays[0].id;
+          unsortedTray = {
+            id: 'sys-unsorted',
+            type: 'unsorted',
+            origin: 'system',
+            label: 'Unsorted',
+            hexColor: '#8d8478',
+            iconId: 'layers',
+            sortOrder: 0,
+          };
+          nextTrays = [...nextTrays, unsortedTray];
+          validTrayIds.add(unsortedTray.id);
+          return unsortedTray.id;
+        };
+
+        const nextPieces = prev.pieces.map((p) => {
+          if (!looseIds.has(p.id)) return p;
+          let destTrayId: string;
+          if (p.lastTrayId && validTrayIds.has(p.lastTrayId)) {
+            destTrayId = p.lastTrayId;
+          } else if (p.isCorner && cornersTray) {
+            destTrayId = cornersTray.id;
+          } else if (p.isEdge && edgesTray) {
+            destTrayId = edgesTray.id;
+          } else {
+            destTrayId = ensureFallbackTrayId();
+          }
+          return {
+            ...p,
+            location: 'tray' as const,
+            trayId: destTrayId,
+            lastTrayId: destTrayId,
+            groupId: p.id,
+          };
+        });
+
+        return {
+          ...prev,
+          trays: nextTrays,
+          pieces: nextPieces,
+        };
+      },
+      true
+    );
+
+    audioEngine.playQuickSortZip();
+    const n = looseIds.size;
+    showToast(
+      `Returned ${n} loose ${n === 1 ? 'piece' : 'pieces'} to ${n === 1 ? 'its tray' : 'their trays'}`,
+      { canUndo: true }
+    );
+  }, [commitState, showToast]);
+
+  const handleUndoReturnLoose = useCallback(() => {
+    const snapshot = undoReturnSnapshotRef.current;
+    if (!snapshot) return;
+    undoReturnSnapshotRef.current = null;
+    commitState(
+      (prev) => ({
+        ...prev,
+        pieces: snapshot.map((p) => ({ ...p })),
+      }),
+      true
+    );
+    audioEngine.playPlaceOnTable();
+    showToast('Restored loose pieces onto the board');
   }, [commitState, showToast]);
 
   const handleMatThemeChange = (matTheme: MatTheme) => {
@@ -477,6 +621,7 @@ export function PuzzleWorkspace({
           selectedTapPieceId={selectedTapPieceId}
           dragHoverTrayId={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.trayId : null}
           dragHoverZone={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.zone : null}
+          looseBoardCount={looseBoardCount}
           onSelectTapPiece={setSelectedTapPieceId}
           onDragOutPiece={handleDragOutPiece}
           onMovePieceToTray={handleMovePieceToTray}
@@ -486,6 +631,7 @@ export function PuzzleWorkspace({
           onDeleteTray={handleDeleteTray}
           onAutoSortUnsorted={handleAutoSortUnsorted}
           onExtractRemainingEdges={handleExtractRemainingEdges}
+          onReturnLooseToTrays={handleReturnLooseToTrays}
         />
       )}
 
@@ -518,10 +664,26 @@ export function PuzzleWorkspace({
         </div>
       )}
 
-      {/* Gentle Status Toast */}
-      {toastMessage && (
-        <div className="workspace-toast" role="status" aria-live="polite">
-          {toastMessage}
+      {/* Gentle Status Toast (with optional 1-tap Undo for bulk return to trays) */}
+      {toastState && (
+        <div
+          id="workspace-toast"
+          className={`workspace-toast${toastState.canUndo ? ' has-action' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span>{toastState.message}</span>
+          {toastState.canUndo && (
+            <button
+              type="button"
+              id="btn-undo-return-loose"
+              className="toast-undo-btn"
+              onClick={handleUndoReturnLoose}
+            >
+              <Undo2 size={13} />
+              <span>Undo</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -615,6 +777,26 @@ export function PuzzleWorkspace({
           >
             <Sparkles size={14} />
             <span className="hide-xs">Tidy</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-return-loose-to-trays"
+            className="hud-pill-btn"
+            disabled={looseBoardCount === 0 || puzzleState.completed}
+            onClick={handleReturnLooseToTrays}
+            title={
+              looseBoardCount > 0
+                ? `Auto-return ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back to their trays (keeps snapped clusters)`
+                : 'No loose pieces on the board to put back'
+            }
+            aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
+          >
+            <Inbox size={14} />
+            <span className="hide-xs">Put Back</span>
+            {looseBoardCount > 0 && (
+              <span className="hud-count-badge">{looseBoardCount}</span>
+            )}
           </button>
 
           <span className="hud-divider hide-xs" />

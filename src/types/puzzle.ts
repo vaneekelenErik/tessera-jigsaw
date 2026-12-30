@@ -62,6 +62,7 @@ export interface PieceState {
   groupId: number; // Union-Find cluster root ID
   location: 'tray' | 'board';
   trayId: string | null;
+  lastTrayId?: string | null; // Remembers origin tray when dragged onto the board
   x: number; // Board world coordinates (piece center)
   y: number;
   rotation: RotationAngle;

@@ -174,6 +174,7 @@ export function createInitialPuzzleState(params: {
       groupId: pid,
       location: putOnPerimeter ? 'board' : 'tray',
       trayId: putOnPerimeter ? null : assignedTray,
+      lastTrayId: assignedTray,
       x: coord ? coord.x : (col + 0.5) * baked.pieceWidth,
       y: coord ? coord.y : (row + 0.5) * baked.pieceHeight,
       rotation,

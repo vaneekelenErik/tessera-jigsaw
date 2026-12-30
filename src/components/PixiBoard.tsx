@@ -950,6 +950,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         const w = screenToWorld(clientX, clientY);
         const touchLift = pointerType === 'touch' ? TOUCH_DRAG_OFFSET_PX / camera.scale : 0;
 
+        if (piece.trayId) piece.lastTrayId = piece.trayId;
         piece.location = 'board';
         piece.trayId = null;
         piece.groupId = piece.id;
@@ -1034,6 +1035,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           const piece = piecesRef.current[selectedTapRef.current];
           if (piece) {
             const w = screenToWorld(e.clientX, e.clientY);
+            if (piece.trayId) piece.lastTrayId = piece.trayId;
             piece.location = 'board';
             piece.trayId = null;
             piece.groupId = piece.id;
@@ -1264,6 +1266,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               if (p) {
                 p.location = 'tray';
                 p.trayId = dropTarget.trayId;
+                p.lastTrayId = dropTarget.trayId;
                 p.groupId = p.id;
                 syncBoardSprites(null);
                 audioEngine.playQuickSortZip();
