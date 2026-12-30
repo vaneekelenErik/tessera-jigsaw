@@ -3250,29 +3250,41 @@ input {
 .btn-auth-google-primary {
   width: 100%;
   height: 46px;
-  border-radius: 12px;
-  border: 1px solid var(--border-strong);
-  background: var(--ink-primary);
-  color: #fffdf9;
-  font-size: 0.92rem;
-  font-weight: 650;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #747775;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-family: 'Roboto', var(--font-sans);
+  font-size: 0.94rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  box-shadow: var(--shadow-sm);
-  transition: transform 130ms ease, background 130ms ease, box-shadow 130ms ease;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.12);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .btn-auth-google-primary:hover:not(:disabled) {
-  background: #2f2a24;
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
+  background: #f8fafd;
+  border-color: #4285f4;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.24), 0 1px 2px rgba(60, 64, 67, 0.16);
+}
+
+.btn-auth-google-primary:active:not(:disabled) {
+  background: #eef3fb;
+}
+
+.btn-auth-google-primary:focus-visible {
+  outline: 2px solid #4285f4;
+  outline-offset: 2px;
 }
 
 .btn-auth-google-primary:disabled {
-  opacity: 0.68;
+  opacity: 0.65;
   cursor: wait;
 }
 
