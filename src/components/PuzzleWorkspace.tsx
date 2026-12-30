@@ -65,6 +65,7 @@ export function PuzzleWorkspace({
   const [zoomPercent, setZoomPercent] = useState(100);
   const [toastState, setToastState] = useState<{ message: string; canUndo?: boolean } | null>(null);
   const [tableSettingsOpen, setTableSettingsOpen] = useState(false);
+  const [externalDropSignal, setExternalDropSignal] = useState(0);
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -254,6 +255,11 @@ export function PuzzleWorkspace({
 
   const handleTapPlaceConsumed = useCallback(() => {
     setSelectedTapPieceId(null);
+    setExternalDropSignal((c) => c + 1);
+  }, []);
+
+  const handleExternalDragEnded = useCallback(() => {
+    setExternalDropSignal((c) => c + 1);
   }, []);
 
   // Move piece between trays (Quick-Sort or Tray-to-Tray drag)
@@ -628,6 +634,7 @@ export function PuzzleWorkspace({
         onCheckTrayDrop={handleCheckTrayDrop}
         onReturnPieceToTray={handleReturnPieceToTray}
         onBoardDragOverTrayChange={setBoardDragOverTray}
+        onExternalDragEnded={handleExternalDragEnded}
         onZoomChange={setZoomPercent}
       />
 
@@ -645,6 +652,7 @@ export function PuzzleWorkspace({
           dragHoverTrayId={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.trayId : null}
           dragHoverZone={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.zone : null}
           looseBoardCount={looseBoardCount}
+          externalDropSignal={externalDropSignal}
           onSelectTapPiece={setSelectedTapPieceId}
           onDragOutPiece={handleDragOutPiece}
           onMovePieceToTray={handleMovePieceToTray}

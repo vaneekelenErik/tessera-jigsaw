@@ -70,6 +70,7 @@ interface PixiBoardProps {
   onCheckTrayDrop: (clientX: number, clientY: number) => TrayDropTarget | null;
   onReturnPieceToTray: (pieceId: number, trayId: string) => void;
   onBoardDragOverTrayChange: (info: BoardDragOverTrayInfo | null) => void;
+  onExternalDragEnded?: () => void;
   onZoomChange?: (zoomPercent: number) => void;
 }
 
@@ -134,6 +135,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onCheckTrayDrop,
     onReturnPieceToTray,
     onBoardDragOverTrayChange,
+    onExternalDragEnded,
     onZoomChange,
   },
   ref
@@ -160,6 +162,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onCheckTrayDrop,
     onReturnPieceToTray,
     onBoardDragOverTrayChange,
+    onExternalDragEnded,
     onZoomChange,
   });
   callbacksRef.current = {
@@ -169,6 +172,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onCheckTrayDrop,
     onReturnPieceToTray,
     onBoardDragOverTrayChange,
+    onExternalDragEnded,
     onZoomChange,
   };
 
@@ -925,7 +929,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
 
       const cancelActiveDragPeacefully = () => {
         if (!dragState) return;
-        const gid = dragState.groupId;
+        const wasExternal = dragState.fromExternalTray;
         dragState = null;
         clearTrayHover();
         syncBoardSprites(null);
@@ -933,7 +937,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           piecesRef.current.map((p) => ({ ...p })),
           false
         );
-        void gid;
+        if (wasExternal) {
+          callbacksRef.current.onExternalDragEnded?.();
+        }
       };
 
       // External handoff when player drags a piece out of a translucent tray!
@@ -1275,12 +1281,18 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
                   piecesRef.current.map((item) => ({ ...item })),
                   false
                 );
+                if (active.fromExternalTray) {
+                  callbacksRef.current.onExternalDragEnded?.();
+                }
                 return;
               }
             }
           }
 
           settleAndSnapGroup(active.groupId);
+          if (active.fromExternalTray) {
+            callbacksRef.current.onExternalDragEnded?.();
+          }
         }
       };
 

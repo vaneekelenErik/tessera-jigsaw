@@ -49,6 +49,7 @@ interface TranslucentTrayProps {
   dragHoverTrayId: string | null;
   dragHoverZone: 'tab' | 'body' | null;
   looseBoardCount: number;
+  externalDropSignal: number;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
     pieceId: number,
@@ -158,6 +159,7 @@ export function TranslucentTray({
   dragHoverTrayId,
   dragHoverZone,
   looseBoardCount,
+  externalDropSignal,
   onSelectTapPiece,
   onDragOutPiece,
   onMovePieceToTray,
@@ -171,6 +173,27 @@ export function TranslucentTray({
 }: TranslucentTrayProps) {
   const [isOpen, setIsOpen] = useState(true);
   const [activeTrayId, setActiveTrayId] = useState<string>(() => trays[0]?.id ?? '');
+
+  // Tracks whether the tray auto-minimized for a tray->board drag/tap-place so it can
+  // smoothly reopen on drop — cleared immediately on any manual open/close by the player!
+  const pendingAutoReopenRef = useRef(false);
+  const reopenTimerRef = useRef<number | null>(null);
+
+  const cancelPendingReopen = useCallback(() => {
+    pendingAutoReopenRef.current = false;
+    if (reopenTimerRef.current !== null) {
+      window.clearTimeout(reopenTimerRef.current);
+      reopenTimerRef.current = null;
+    }
+  }, []);
+
+  const setOpenManually = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      cancelPendingReopen();
+      setIsOpen(next);
+    },
+    [cancelPendingReopen]
+  );
 
   // Quick-Sort Mode (PRD 3.2: pick destination tray, then tap pieces to zip them straight in)
   const [quickSortMode, setQuickSortMode] = useState(false);
@@ -360,14 +383,16 @@ export function TranslucentTray({
     return null;
   }, []);
 
-  // Tray-to-Tray drag AND Tray-to-Board auto-retract handoff
+  // Tray-to-Tray drag AND instant Tray-to-Board auto-minimize handoff
   useEffect(() => {
     const onWindowPointerMove = (e: PointerEvent) => {
       const attempt = dragAttemptRef.current;
       if (!attempt || attempt.pointerId !== e.pointerId || attempt.handedOff) return;
       if (quickSortMode || tapToPlaceMode) return;
 
-      const dist = Math.hypot(e.clientX - attempt.startX, e.clientY - attempt.startY);
+      const dx = e.clientX - attempt.startX;
+      const dy = e.clientY - attempt.startY;
+      const dist = Math.hypot(dx, dy);
       if (!attempt.isDragging && dist < 8) return;
 
       attempt.isDragging = true;
@@ -381,26 +406,26 @@ export function TranslucentTray({
         ? dockMode === 'top'
           ? e.clientY > drawerRect.bottom - 10
           : e.clientX < drawerRect.left + 10
-        : dist > 36;
+        : dist > 24;
 
-      // Also hand off smoothly if pulling decisively toward the board (and not aiming at a tray tab)
-      const decisiveBoardPull =
+      // Instant auto-minimize the moment the player starts dragging toward the board
+      // (while keeping the tray open when dragging upward onto a tray tab to sort!)
+      const startedBoardDrag =
         !overTab &&
         (dockMode === 'top'
-          ? e.clientY - attempt.startY > 44 &&
-            Math.abs(e.clientY - attempt.startY) > Math.abs(e.clientX - attempt.startX) * 1.25
-          : attempt.startX - e.clientX > 44 &&
-            Math.abs(attempt.startX - e.clientX) > Math.abs(e.clientY - attempt.startY) * 1.25);
+          ? dy >= 10 && dy >= Math.abs(dx) * 0.45
+          : -dx >= 10 && -dx >= Math.abs(dy) * 0.45);
 
-      if (crossedOutOfDrawer || decisiveBoardPull) {
+      if (crossedOutOfDrawer || startedBoardDrag) {
         attempt.handedOff = true;
         setTrayDragGhost(null);
+        pendingAutoReopenRef.current = true;
         setIsOpen(false);
         onDragOutPiece(attempt.pieceId, e.clientX, e.clientY, e.pointerId, e.pointerType);
         return;
       }
 
-      // Show crisp floating piece preview above frosted-glass tabs while dragging inside tray
+      // Show crisp floating piece preview above frosted-glass tabs while dragging toward another tab
       setTrayDragGhost({
         pieceId: attempt.pieceId,
         sourceTrayId: attempt.sourceTrayId,
@@ -417,11 +442,13 @@ export function TranslucentTray({
       dragAttemptRef.current = null;
       setTrayDragGhost(null);
 
-      if (attempt.isDragging && !attempt.handedOff) {
-        const dropTabId = hitTestTrayTab(e.clientX, e.clientY) ?? attempt.overTabId;
-        if (dropTabId && dropTabId !== attempt.sourceTrayId) {
-          audioEngine.playQuickSortZip();
-          onMovePieceToTray(attempt.pieceId, dropTabId);
+      if (attempt.isDragging) {
+        if (!attempt.handedOff) {
+          const dropTabId = hitTestTrayTab(e.clientX, e.clientY) ?? attempt.overTabId;
+          if (dropTabId && dropTabId !== attempt.sourceTrayId) {
+            audioEngine.playQuickSortZip();
+            onMovePieceToTray(attempt.pieceId, dropTabId);
+          }
         }
         // Reset click suppression on next tick so future taps work cleanly
         window.setTimeout(() => {
@@ -444,6 +471,7 @@ export function TranslucentTray({
     (e: ReactPointerEvent<HTMLButtonElement>, piece: PieceState) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (quickSortMode || tapToPlaceMode) return;
+      suppressNextClickRef.current = false;
       dragAttemptRef.current = {
         pieceId: piece.id,
         sourceTrayId: piece.trayId ?? activeTrayId,
@@ -476,20 +504,13 @@ export function TranslucentTray({
         return;
       }
 
-      // Tap-to-Place mode (or tapping a piece selects it for placement and retracts the drawer)
-      if (tapToPlaceMode) {
-        audioEngine.playRotate();
-        onSelectTapPiece(piece.id);
-        setIsOpen(false);
-        return;
-      }
-
-      // Even outside explicit Tap-to-Place mode, clicking/tapping selects a piece cleanly for tap placement
+      // Tap-to-Place mode (or tapping a piece selects it for placement, auto-minimizes, and reopens after placement)
       audioEngine.playRotate();
       onSelectTapPiece(piece.id);
+      pendingAutoReopenRef.current = true;
       setIsOpen(false);
     },
-    [quickSortMode, quickSortDestId, tapToPlaceMode, onMovePieceToTray, onSelectTapPiece]
+    [quickSortMode, quickSortDestId, onMovePieceToTray, onSelectTapPiece]
   );
 
   const handleSubmitNewTray = (e: React.FormEvent) => {
@@ -517,7 +538,7 @@ export function TranslucentTray({
     const next = !quickSortMode;
     setQuickSortMode(next);
     if (next) {
-      setIsOpen(true);
+      setOpenManually(true);
       // Pre-select a destination tray different from the active tray if one exists
       const other = sortedTrays.find((t) => t.id !== activeTrayId && t.type !== 'unsorted')
         ?? sortedTrays.find((t) => t.id !== activeTrayId);
@@ -533,6 +554,39 @@ export function TranslucentTray({
     () => pieces.reduce((acc, p) => acc + (p.location === 'tray' ? 1 : 0), 0),
     [pieces]
   );
+
+  const totalRemainingRef = useRef(totalRemainingInTrays);
+  totalRemainingRef.current = totalRemainingInTrays;
+
+  // Smoothly auto-reopen the tray after dropping a tray-originated piece onto the board
+  // (skipped if the player manually toggled the tray or if all trays are now empty)
+  useEffect(() => {
+    if (externalDropSignal === 0) return;
+    if (!pendingAutoReopenRef.current) return;
+    pendingAutoReopenRef.current = false;
+
+    if (reopenTimerRef.current !== null) {
+      window.clearTimeout(reopenTimerRef.current);
+      reopenTimerRef.current = null;
+    }
+
+    if (totalRemainingRef.current <= 0) return;
+
+    reopenTimerRef.current = window.setTimeout(() => {
+      reopenTimerRef.current = null;
+      setIsOpen(true);
+    }, 130);
+  }, [externalDropSignal]);
+
+  // Clean up any pending auto-reopen timer on unmount
+  useEffect(() => {
+    return () => {
+      if (reopenTimerRef.current !== null) {
+        window.clearTimeout(reopenTimerRef.current);
+        reopenTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const otherTraysForMerge = sortedTrays.filter((t) => t.id !== activeTray?.id);
 
@@ -557,6 +611,7 @@ export function TranslucentTray({
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
+    cancelPendingReopen();
 
     const shellRect = drawerRef.current?.getBoundingClientRect();
     const isTop = dockMode === 'top';
@@ -635,12 +690,12 @@ export function TranslucentTray({
 
       // Flick UP or pushed close to the top bar -> snap shut cleanly
       if (drag.velocity < -0.35 || finalH < drag.collapsedSize + 70) {
-        setIsOpen(false);
+        setOpenManually(false);
       } else if (!drag.wasOpen && drag.velocity > 0.35 && finalH < minOpenH) {
         // Quick flick DOWN from collapsed -> open to remembered or default height
-        setIsOpen(true);
+        setOpenManually(true);
       } else {
-        setIsOpen(true);
+        setOpenManually(true);
         setCustomOpenHeight(Math.max(minOpenH, Math.min(maxH, Math.round(finalH))));
       }
     } else {
@@ -651,9 +706,9 @@ export function TranslucentTray({
 
       // Flick RIGHT or pushed narrow -> collapse side rail
       if (drag.velocity > 0.35 || finalW < drag.collapsedSize + 40) {
-        setIsOpen(false);
+        setOpenManually(false);
       } else {
-        setIsOpen(true);
+        setOpenManually(true);
         setCustomSideWidth(Math.max(minOpenW, Math.min(maxW, Math.round(finalW))));
       }
     }
@@ -668,7 +723,7 @@ export function TranslucentTray({
       suppressHandleClickRef.current = false;
       return;
     }
-    setIsOpen((v) => !v);
+    setOpenManually((v) => !v);
   };
 
   const isResizing = liveDragHeight !== null || liveDragWidth !== null;
@@ -736,10 +791,10 @@ export function TranslucentTray({
                 className={`tray-tab${isActive && isOpen ? ' is-active' : ''}${isDropTarget ? ' is-drop-target' : ''}${count === 0 ? ' is-empty' : ''}`}
                 onClick={() => {
                   if (isActive && isOpen) {
-                    setIsOpen(false);
+                    setOpenManually(false);
                   } else {
                     setActiveTrayId(tray.id);
-                    setIsOpen(true);
+                    setOpenManually(true);
                   }
                 }}
               >
@@ -761,7 +816,7 @@ export function TranslucentTray({
             id="btn-new-tray"
             className="tray-tab tray-tab-add"
             onClick={() => {
-              setIsOpen(true);
+              setOpenManually(true);
               setShowNewTrayForm((v) => !v);
             }}
             title="Create custom tray"
@@ -787,7 +842,7 @@ export function TranslucentTray({
             type="button"
             id="btn-toggle-tray-drawer"
             className="tray-icon-btn"
-            onClick={() => setIsOpen((v) => !v)}
+            onClick={() => setOpenManually((v) => !v)}
             title={isOpen ? 'Collapse tray drawer' : `Open tray drawer (${totalRemainingInTrays} pieces)`}
             aria-label={isOpen ? 'Collapse tray drawer' : 'Open tray drawer'}
           >
