@@ -129,6 +129,30 @@ export interface PieceSpriteFrame {
   centerOffsetY: number;
 }
 
+// Tier 2 GPU full-resolution mask+bevel frame mapping a piece onto the full-res source photo texture
+export interface MaskSpriteFrame {
+  pieceId: number;
+  atlasIndex: number;
+  /** Rect in mask atlas pixels */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Center of the piece's base cell relative to mask rect top-left (in mask px) */
+  centerOffsetX: number;
+  centerOffsetY: number;
+  /** Exact normalized [0..1] UVs into the full-resolution source photo texture (including tab bleed) */
+  photoU0: number;
+  photoV0: number;
+  photoU1: number;
+  photoV1: number;
+  /** Exact centered logical world quad bounds relative to piece center (0, 0) */
+  localLeft: number;
+  localTop: number;
+  localRight: number;
+  localBottom: number;
+}
+
 // Per-piece OKLab perceptual sample extracted during slicing (cached so mid-game Auto-Sort is instant)
 export interface PieceColorFeature {
   pieceId: number;
@@ -141,10 +165,14 @@ export interface PieceColorFeature {
 export interface BakedPuzzleAtlasResult {
   atlases: ImageBitmap[];
   frames: PieceSpriteFrame[];
+  maskAtlases: ImageBitmap[];
+  maskFrames: MaskSpriteFrame[];
+  maskAtlasSize: number;
+  maskScale: number;
   colorFeatures: PieceColorFeature[];
   pieceWidth: number; // Logical world px per grid cell width
   pieceHeight: number; // Logical world px per grid cell height
-  spriteScale: number; // Ratio between atlas sprite px and logical world px
+  spriteScale: number; // Ratio between tray atlas sprite px and logical world px
   boardWidth: number;
   boardHeight: number;
   autoTrays?: Tray[];

@@ -24,8 +24,8 @@ rules_version = '2';
 // Collection `puzzlePhotos` (ID: matching puzzleId, 1..80 chars) ->
 //   ownerId: string (required, immutable, == request.auth.uid, 1..128)
 //   puzzleId: string (required, immutable, == document ID, 1..80)
-//   mimeType: string (required, immutable, 'image/webp'|'image/jpeg'|'image/png')
-//   imageDataUrl: string (required, immutable, data:image/*;base64,..., 22..920000)
+//   mimeType: string (required, immutable, 'image/avif'|'image/webp'|'image/jpeg'|'image/png')
+//   imageBytes: bytes (required, immutable, raw binary image payload, 16..920000 bytes)
 //   width: int (required, immutable, 32..4096)
 //   height: int (required, immutable, 32..4096)
 //   createdAt: int (required, immutable, > 0)
@@ -179,7 +179,7 @@ service cloud.firestore {
           'ownerId',
           'puzzleId',
           'mimeType',
-          'imageDataUrl',
+          'imageBytes',
           'width',
           'height',
           'createdAt'
@@ -188,15 +188,15 @@ service cloud.firestore {
           'ownerId',
           'puzzleId',
           'mimeType',
-          'imageDataUrl',
+          'imageBytes',
           'width',
           'height',
           'createdAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.puzzleId is string && data.puzzleId == puzzleId && data.puzzleId.size() >= 1 && data.puzzleId.size() <= 80
-        && data.mimeType is string && data.mimeType in ['image/webp', 'image/jpeg', 'image/png']
-        && isValidImageDataUrl(data.imageDataUrl, 920000)
+        && data.mimeType is string && data.mimeType in ['image/avif', 'image/webp', 'image/jpeg', 'image/png']
+        && data.imageBytes is bytes && data.imageBytes.size() >= 16 && data.imageBytes.size() <= 920000
         && data.width is int && data.width >= 32 && data.width <= 4096
         && data.height is int && data.height >= 32 && data.height <= 4096
         && data.createdAt is int && data.createdAt > 0;

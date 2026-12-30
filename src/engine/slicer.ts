@@ -1,6 +1,7 @@
 import type {
   BakedPuzzleAtlasResult,
   EdgeDetectionMode,
+  MaskSpriteFrame,
   PieceColorFeature,
   PieceSpriteFrame,
 } from '../types/puzzle';
@@ -53,8 +54,14 @@ async function surfaceToBitmap(canvas: AnyCanvas): Promise<ImageBitmap> {
 }
 
 /**
- * Computes comfortable logical world piece dimensions and VRAM-safe atlas sprite cell dimensions.
- * Guarantees 800-piece puzzles remain well under the 256 MB WebGL texture cap (~96-128 MB max).
+ * Computes comfortable logical world piece dimensions, compact tray-thumbnail atlas dimensions,
+ * and crisp GPU mask+bevel atlas dimensions.
+ *
+ * Tier 2 GPU Architecture:
+ * - Board pieces sample the 100% native full-resolution photo directly on the GPU via dual-texture
+ *   shader, so piece image sharpness is NEVER limited by atlas cell size!
+ * - `maskCellW/H` controls only the smooth anti-aliased Bézier cutout + sculpted bevel mask.
+ * - `thumbCellW/H` powers crisp 2D canvas thumbnails inside the frosted-glass trays & drag ghosts.
  */
 function computeDimensions(
   imageWidth: number,
@@ -64,9 +71,12 @@ function computeDimensions(
 ): {
   pieceWidth: number;
   pieceHeight: number;
-  spriteCellW: number;
-  spriteCellH: number;
-  spriteScale: number;
+  thumbCellW: number;
+  thumbCellH: number;
+  thumbScale: number;
+  maskCellW: number;
+  maskCellH: number;
+  maskScale: number;
 } {
   const totalPieces = rows * cols;
   const aspect = imageWidth / Math.max(1, imageHeight);
@@ -75,28 +85,33 @@ function computeDimensions(
   const baseCell = totalPieces <= 120 ? 104 : totalPieces <= 250 ? 94 : totalPieces <= 450 ? 86 : 78;
   const pieceWidth = Math.round(baseCell * Math.sqrt(aspect / (cols / rows)));
   const pieceHeight = Math.round(pieceWidth / ((imageWidth / cols) / (imageHeight / rows)));
+  const maxPieceDim = Math.max(pieceWidth, pieceHeight);
 
-  // Atlas sprite cell resolution balances crisp zoom detail with <256 MB GPU budget
-  // At 800 pieces, spriteCell ~ 104px => padded sprite ~ 168px => 12x12 = 144/atlas => 6 atlases (~96 MB VRAM)
-  let targetSpriteMax = 172;
-  if (totalPieces > 500) targetSpriteMax = 108;
-  else if (totalPieces > 300) targetSpriteMax = 128;
-  else if (totalPieces > 150) targetSpriteMax = 148;
+  // Compact tray thumbnail atlas (used only for ~66px-74px tray tiles & drag ghosts)
+  const targetThumbMax = totalPieces > 400 ? 88 : totalPieces > 200 ? 104 : 118;
+  const thumbScale = targetThumbMax / maxPieceDim;
+  const thumbCellW = Math.max(36, Math.round(pieceWidth * thumbScale));
+  const thumbCellH = Math.max(36, Math.round(pieceHeight * thumbScale));
 
-  // Never needlessly upscale far beyond source pixels
-  const srcCellMax = Math.max(imageWidth / cols, imageHeight / rows);
-  const clampedCellMax = Math.max(64, Math.min(targetSpriteMax, Math.ceil(srcCellMax * 1.25)));
+  // Crisp Bézier mask+bevel atlas (keeps total VRAM tiny while keeping curves razor-smooth at 300% zoom)
+  let targetMaskMax = 208;
+  if (totalPieces > 500) targetMaskMax = 112;
+  else if (totalPieces > 300) targetMaskMax = 136;
+  else if (totalPieces > 150) targetMaskMax = 164;
 
-  const spriteScale = clampedCellMax / Math.max(pieceWidth, pieceHeight);
-  const spriteCellW = Math.max(40, Math.round(pieceWidth * spriteScale));
-  const spriteCellH = Math.max(40, Math.round(pieceHeight * spriteScale));
+  const maskScale = targetMaskMax / maxPieceDim;
+  const maskCellW = Math.max(48, Math.round(pieceWidth * maskScale));
+  const maskCellH = Math.max(48, Math.round(pieceHeight * maskScale));
 
   return {
     pieceWidth,
     pieceHeight,
-    spriteCellW,
-    spriteCellH,
-    spriteScale: spriteCellW / pieceWidth,
+    thumbCellW,
+    thumbCellH,
+    thumbScale: thumbCellW / pieceWidth,
+    maskCellW,
+    maskCellH,
+    maskScale: maskCellW / pieceWidth,
   };
 }
 
@@ -121,7 +136,7 @@ function samplePieceOklab(
   const Bs: number[] = [];
 
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 160) continue; // Ignore transparent exterior around tabs
+    if (data[i + 3] < 160) continue;
     const [L, a, b] = rgbToOklab(data[i], data[i + 1], data[i + 2]);
     Ls.push(L);
     As.push(a);
@@ -163,9 +178,14 @@ export interface BakeOptions {
 }
 
 /**
- * Slices the source image into interlocking Cubic Bézier sprites with subtle cardboard
- * bevel lighting, packs them into 2048x2048 WebGL texture atlases, extracts 16x16 OKLab
- * color features, and optionally runs adaptive OKLab color sorting.
+ * Slices the puzzle into:
+ * 1. Compact tray-thumbnail atlases (`atlases`) for instant 2D canvas tray grids & ghosts
+ * 2. Tier 2 orthogonal Mask+Bevel atlases (`maskAtlases`) where:
+ *      - R = top-left cardboard bevel highlight
+ *      - G = bottom-right cardboard bevel shadow
+ *      - B = hairline die-cut crease
+ *      - A = single-pass anti-aliased Bézier cutout mask
+ *    paired with exact full-resolution photo UVs so the WebGL board samples the full 4K photo directly!
  */
 export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzzleAtlasResult> {
   const { imageBitmap, rows, cols, seed, runAutoSort, edgeDetection, onProgress } = options;
@@ -176,67 +196,98 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
   onProgress?.('slicing', 5, `Generating ${totalPieces} unique jigsaw edges…`);
 
   const graph = generateEdgeGraph(rows, cols, seed);
-  const { pieceWidth, pieceHeight, spriteCellW, spriteCellH, spriteScale } = computeDimensions(
-    imgW,
-    imgH,
-    rows,
-    cols
-  );
+  const {
+    pieceWidth,
+    pieceHeight,
+    thumbCellW,
+    thumbCellH,
+    thumbScale,
+    maskCellW,
+    maskCellH,
+    maskScale,
+  } = computeDimensions(imgW, imgH, rows, cols);
 
-  // Bleed padding around the base cell so outward tabs + bevel never clip
-  const bleedX = Math.ceil(spriteCellW * TAB_BLEED_RATIO);
-  const bleedY = Math.ceil(spriteCellH * TAB_BLEED_RATIO);
-  const spriteW = spriteCellW + bleedX * 2;
-  const spriteH = spriteCellH + bleedY * 2;
+  // Tray thumbnail sprite geometry
+  const thumbBleedX = Math.ceil(thumbCellW * TAB_BLEED_RATIO);
+  const thumbBleedY = Math.ceil(thumbCellH * TAB_BLEED_RATIO);
+  const thumbSpriteW = thumbCellW + thumbBleedX * 2;
+  const thumbSpriteH = thumbCellH + thumbBleedY * 2;
+
+  // Mask+bevel sprite geometry (exact rational bleed ratios match full-res photo UVs to IEEE-754 precision!)
+  const maskBleedX = Math.ceil(maskCellW * TAB_BLEED_RATIO);
+  const maskBleedY = Math.ceil(maskCellH * TAB_BLEED_RATIO);
+  const maskSpriteW = maskCellW + maskBleedX * 2;
+  const maskSpriteH = maskCellH + maskBleedY * 2;
+
+  const maskBleedFracX = maskBleedX / maskCellW;
+  const maskBleedFracY = maskBleedY / maskCellH;
+  const localHalfW = pieceWidth * (0.5 + maskBleedFracX);
+  const localHalfH = pieceHeight * (0.5 + maskBleedFracY);
 
   // Source image cell size
   const srcCellW = imgW / cols;
   const srcCellH = imgH / rows;
-  const scaleFromSrcX = spriteCellW / srcCellW;
-  const scaleFromSrcY = spriteCellH / srcCellH;
+  const scaleFromSrcX = thumbCellW / srcCellW;
+  const scaleFromSrcY = thumbCellH / srcCellH;
 
-  // Reused scratch canvas for baking one piece at a time (tiny memory footprint)
-  const { canvas: pieceCanvas, ctx: pieceCtx } = createSurface(spriteW, spriteH);
+  // Reused scratch canvases (tiny memory footprint)
+  const { canvas: thumbCanvas, ctx: thumbCtx } = createSurface(thumbSpriteW, thumbSpriteH);
+  const { canvas: maskCanvas, ctx: maskCtx } = createSurface(maskSpriteW, maskSpriteH);
   const { ctx: sampleCtx } = createReadableSurface(SAMPLE_GRID, SAMPLE_GRID);
 
-  // Grid packing inside 2048x2048 atlases
-  const slotW = spriteW + ATLAS_PADDING;
-  const slotH = spriteH + ATLAS_PADDING;
-  const slotsPerRow = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / slotW));
-  const slotsPerCol = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / slotH));
-  const slotsPerAtlas = slotsPerRow * slotsPerCol;
+  // Grid packing for tray thumbnail atlases
+  const thumbSlotW = thumbSpriteW + ATLAS_PADDING;
+  const thumbSlotH = thumbSpriteH + ATLAS_PADDING;
+  const thumbSlotsPerRow = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / thumbSlotW));
+  const thumbSlotsPerCol = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / thumbSlotH));
+  const thumbSlotsPerAtlas = thumbSlotsPerRow * thumbSlotsPerCol;
 
-  const atlasSurfaces: Array<{ canvas: AnyCanvas; ctx: AnyCtx }> = [];
-  const ensureAtlas = (atlasIndex: number) => {
-    while (atlasSurfaces.length <= atlasIndex) {
-      atlasSurfaces.push(createSurface(ATLAS_SIZE, ATLAS_SIZE));
+  const thumbAtlasSurfaces: Array<{ canvas: AnyCanvas; ctx: AnyCtx }> = [];
+  const ensureThumbAtlas = (atlasIndex: number) => {
+    while (thumbAtlasSurfaces.length <= atlasIndex) {
+      thumbAtlasSurfaces.push(createSurface(ATLAS_SIZE, ATLAS_SIZE));
     }
-    return atlasSurfaces[atlasIndex];
+    return thumbAtlasSurfaces[atlasIndex];
+  };
+
+  // Grid packing for GPU Mask+Bevel atlases
+  const maskSlotW = maskSpriteW + ATLAS_PADDING;
+  const maskSlotH = maskSpriteH + ATLAS_PADDING;
+  const maskSlotsPerRow = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / maskSlotW));
+  const maskSlotsPerCol = Math.max(1, Math.floor((ATLAS_SIZE - ATLAS_PADDING) / maskSlotH));
+  const maskSlotsPerAtlas = maskSlotsPerRow * maskSlotsPerCol;
+
+  const maskAtlasSurfaces: Array<{ canvas: AnyCanvas; ctx: AnyCtx }> = [];
+  const ensureMaskAtlas = (atlasIndex: number) => {
+    while (maskAtlasSurfaces.length <= atlasIndex) {
+      maskAtlasSurfaces.push(createSurface(ATLAS_SIZE, ATLAS_SIZE));
+    }
+    return maskAtlasSurfaces[atlasIndex];
   };
 
   const frames: PieceSpriteFrame[] = new Array(totalPieces);
+  const maskFrames: MaskSpriteFrame[] = new Array(totalPieces);
   const colorFeatures: PieceColorFeature[] = new Array(totalPieces);
 
   const progressStep = Math.max(1, Math.floor(totalPieces / 18));
+  const thumbBevelOffset = Math.max(0.9, Math.min(1.6, thumbCellW * 0.014));
+  const maskBevelOffset = Math.max(1.2, Math.min(2.6, maskCellW * 0.014));
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const pieceId = r * cols + c;
 
-      // Clear scratch canvas
-      pieceCtx.clearRect(0, 0, spriteW, spriteH);
-      pieceCtx.save();
+      // ---- 1. Bake compact tray thumbnail + sample OKLab ----
+      thumbCtx.clearRect(0, 0, thumbSpriteW, thumbSpriteH);
+      thumbCtx.save();
 
-      // Trace interlocking piece outline with base cell at (bleedX, bleedY)
-      tracePiecePath(pieceCtx, graph, r, c, bleedX, bleedY, spriteCellW, spriteCellH);
-      pieceCtx.clip();
+      tracePiecePath(thumbCtx, graph, r, c, thumbBleedX, thumbBleedY, thumbCellW, thumbCellH);
+      thumbCtx.clip();
 
-      // Draw image region aligned so piece (r, c) maps cleanly into (bleedX, bleedY, spriteCellW, spriteCellH)
-      // Expand source read rect to cover tab bleed, clamped to image bounds
-      const rawSrcX = c * srcCellW - bleedX / scaleFromSrcX;
-      const rawSrcY = r * srcCellH - bleedY / scaleFromSrcY;
-      const rawSrcW = spriteW / scaleFromSrcX;
-      const rawSrcH = spriteH / scaleFromSrcY;
+      const rawSrcX = c * srcCellW - thumbBleedX / scaleFromSrcX;
+      const rawSrcY = r * srcCellH - thumbBleedY / scaleFromSrcY;
+      const rawSrcW = thumbSpriteW / scaleFromSrcX;
+      const rawSrcH = thumbSpriteH / scaleFromSrcY;
 
       const clampedSrcX = Math.max(0, rawSrcX);
       const clampedSrcY = Math.max(0, rawSrcY);
@@ -250,62 +301,128 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
         const destY = (clampedSrcY - rawSrcY) * scaleFromSrcY;
         const destW = copyW * scaleFromSrcX;
         const destH = copyH * scaleFromSrcY;
-        pieceCtx.imageSmoothingEnabled = true;
-        pieceCtx.imageSmoothingQuality = 'high';
-        pieceCtx.drawImage(imageBitmap, clampedSrcX, clampedSrcY, copyW, copyH, destX, destY, destW, destH);
+        thumbCtx.imageSmoothingEnabled = true;
+        thumbCtx.imageSmoothingQuality = 'high';
+        thumbCtx.drawImage(imageBitmap, clampedSrcX, clampedSrcY, copyW, copyH, destX, destY, destW, destH);
       }
 
-      // Tactile cardboard bevel: subtle top-left inner highlight & bottom-right inner shadow
-      // Drawn inside clip so edges feel sculpted without adding harsh outlines
-      const bevelOffset = Math.max(1.1, Math.min(2.2, spriteCellW * 0.015));
+      // Subtle tray thumbnail bevel
+      thumbCtx.save();
+      thumbCtx.translate(thumbBevelOffset, thumbBevelOffset);
+      tracePiecePath(thumbCtx, graph, r, c, thumbBleedX, thumbBleedY, thumbCellW, thumbCellH);
+      thumbCtx.strokeStyle = 'rgba(255, 252, 245, 0.30)';
+      thumbCtx.lineWidth = thumbBevelOffset * 1.4;
+      thumbCtx.stroke();
+      thumbCtx.restore();
 
-      pieceCtx.save();
-      pieceCtx.translate(bevelOffset, bevelOffset);
-      tracePiecePath(pieceCtx, graph, r, c, bleedX, bleedY, spriteCellW, spriteCellH);
-      pieceCtx.strokeStyle = 'rgba(255, 252, 245, 0.34)';
-      pieceCtx.lineWidth = bevelOffset * 1.45;
-      pieceCtx.stroke();
-      pieceCtx.restore();
+      thumbCtx.save();
+      thumbCtx.translate(-thumbBevelOffset, -thumbBevelOffset);
+      tracePiecePath(thumbCtx, graph, r, c, thumbBleedX, thumbBleedY, thumbCellW, thumbCellH);
+      thumbCtx.strokeStyle = 'rgba(15, 12, 10, 0.28)';
+      thumbCtx.lineWidth = thumbBevelOffset * 1.4;
+      thumbCtx.stroke();
+      thumbCtx.restore();
 
-      pieceCtx.save();
-      pieceCtx.translate(-bevelOffset, -bevelOffset);
-      tracePiecePath(pieceCtx, graph, r, c, bleedX, bleedY, spriteCellW, spriteCellH);
-      pieceCtx.strokeStyle = 'rgba(15, 12, 10, 0.32)';
-      pieceCtx.lineWidth = bevelOffset * 1.45;
-      pieceCtx.stroke();
-      pieceCtx.restore();
-
-      // Hairline physical die-cut crease edge
-      tracePiecePath(pieceCtx, graph, r, c, bleedX, bleedY, spriteCellW, spriteCellH);
-      pieceCtx.strokeStyle = 'rgba(20, 18, 16, 0.24)';
-      pieceCtx.lineWidth = Math.max(0.85, spriteScale * 0.85);
-      pieceCtx.stroke();
-
-      pieceCtx.restore();
+      tracePiecePath(thumbCtx, graph, r, c, thumbBleedX, thumbBleedY, thumbCellW, thumbCellH);
+      thumbCtx.strokeStyle = 'rgba(20, 18, 16, 0.22)';
+      thumbCtx.lineWidth = Math.max(0.8, thumbScale * 0.8);
+      thumbCtx.stroke();
+      thumbCtx.restore();
 
       // Sample 16x16 OKLab color & variance for adaptive color sorting
-      colorFeatures[pieceId] = samplePieceOklab(sampleCtx, pieceCanvas, pieceId);
+      colorFeatures[pieceId] = samplePieceOklab(sampleCtx, thumbCanvas, pieceId);
 
-      // Blit into packed 2048x2048 atlas sheet
-      const atlasIndex = Math.floor(pieceId / slotsPerAtlas);
-      const localIndex = pieceId % slotsPerAtlas;
-      const slotCol = localIndex % slotsPerRow;
-      const slotRow = Math.floor(localIndex / slotsPerRow);
-      const ax = ATLAS_PADDING + slotCol * slotW;
-      const ay = ATLAS_PADDING + slotRow * slotH;
+      // Blit into tray thumbnail atlas
+      const tAtlasIdx = Math.floor(pieceId / thumbSlotsPerAtlas);
+      const tLocalIdx = pieceId % thumbSlotsPerAtlas;
+      const tCol = tLocalIdx % thumbSlotsPerRow;
+      const tRow = Math.floor(tLocalIdx / thumbSlotsPerRow);
+      const tax = ATLAS_PADDING + tCol * thumbSlotW;
+      const tay = ATLAS_PADDING + tRow * thumbSlotH;
 
-      const atlas = ensureAtlas(atlasIndex);
-      atlas.ctx.drawImage(pieceCanvas, ax, ay);
+      ensureThumbAtlas(tAtlasIdx).ctx.drawImage(thumbCanvas, tax, tay);
 
       frames[pieceId] = {
         pieceId,
-        atlasIndex,
-        x: ax,
-        y: ay,
-        w: spriteW,
-        h: spriteH,
-        centerOffsetX: bleedX + spriteCellW * 0.5,
-        centerOffsetY: bleedY + spriteCellH * 0.5,
+        atlasIndex: tAtlasIdx,
+        x: tax,
+        y: tay,
+        w: thumbSpriteW,
+        h: thumbSpriteH,
+        centerOffsetX: thumbBleedX + thumbCellW * 0.5,
+        centerOffsetY: thumbBleedY + thumbCellH * 0.5,
+      };
+
+      // ---- 2. Bake Tier 2 orthogonal GPU Mask+Bevel tile ----
+      // R = top-left highlight, G = bottom-right shadow, B = die-cut crease, A = anti-aliased cutout mask
+      maskCtx.clearRect(0, 0, maskSpriteW, maskSpriteH);
+      maskCtx.save();
+      tracePiecePath(maskCtx, graph, r, c, maskBleedX, maskBleedY, maskCellW, maskCellH);
+      maskCtx.fillStyle = '#000000';
+      maskCtx.fill();
+      maskCtx.clip();
+
+      maskCtx.globalCompositeOperation = 'lighter';
+
+      // R channel: top-left bevel highlight
+      maskCtx.save();
+      maskCtx.translate(maskBevelOffset, maskBevelOffset);
+      tracePiecePath(maskCtx, graph, r, c, maskBleedX, maskBleedY, maskCellW, maskCellH);
+      maskCtx.strokeStyle = 'rgb(255, 0, 0)';
+      maskCtx.lineWidth = maskBevelOffset * 1.45;
+      maskCtx.stroke();
+      maskCtx.restore();
+
+      // G channel: bottom-right bevel shadow
+      maskCtx.save();
+      maskCtx.translate(-maskBevelOffset, -maskBevelOffset);
+      tracePiecePath(maskCtx, graph, r, c, maskBleedX, maskBleedY, maskCellW, maskCellH);
+      maskCtx.strokeStyle = 'rgb(0, 255, 0)';
+      maskCtx.lineWidth = maskBevelOffset * 1.45;
+      maskCtx.stroke();
+      maskCtx.restore();
+
+      // B channel: crisp hairline die-cut crease
+      tracePiecePath(maskCtx, graph, r, c, maskBleedX, maskBleedY, maskCellW, maskCellH);
+      maskCtx.strokeStyle = 'rgb(0, 0, 255)';
+      maskCtx.lineWidth = Math.max(1.0, maskCellW * 0.0085);
+      maskCtx.stroke();
+      maskCtx.restore();
+
+      // Single-pass destination-in alpha mask pass guarantees zero additive alpha fattening on 1px edges
+      maskCtx.save();
+      maskCtx.globalCompositeOperation = 'destination-in';
+      tracePiecePath(maskCtx, graph, r, c, maskBleedX, maskBleedY, maskCellW, maskCellH);
+      maskCtx.fillStyle = '#000000';
+      maskCtx.fill();
+      maskCtx.restore();
+
+      const mAtlasIdx = Math.floor(pieceId / maskSlotsPerAtlas);
+      const mLocalIdx = pieceId % maskSlotsPerAtlas;
+      const mCol = mLocalIdx % maskSlotsPerRow;
+      const mRow = Math.floor(mLocalIdx / maskSlotsPerRow);
+      const max = ATLAS_PADDING + mCol * maskSlotW;
+      const may = ATLAS_PADDING + mRow * maskSlotH;
+
+      ensureMaskAtlas(mAtlasIdx).ctx.drawImage(maskCanvas, max, may);
+
+      maskFrames[pieceId] = {
+        pieceId,
+        atlasIndex: mAtlasIdx,
+        x: max,
+        y: may,
+        w: maskSpriteW,
+        h: maskSpriteH,
+        centerOffsetX: maskBleedX + maskCellW * 0.5,
+        centerOffsetY: maskBleedY + maskCellH * 0.5,
+        photoU0: (c - maskBleedFracX) / cols,
+        photoV0: (r - maskBleedFracY) / rows,
+        photoU1: (c + 1 + maskBleedFracX) / cols,
+        photoV1: (r + 1 + maskBleedFracY) / rows,
+        localLeft: -localHalfW,
+        localTop: -localHalfH,
+        localRight: localHalfW,
+        localBottom: localHalfH,
       };
 
       if (pieceId % progressStep === 0) {
@@ -315,11 +432,16 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
     }
   }
 
-  onProgress?.('atlasing', 82, 'Preparing puzzle board…');
+  onProgress?.('atlasing', 82, 'Preparing high-resolution board…');
 
   const atlases: ImageBitmap[] = [];
-  for (const surface of atlasSurfaces) {
+  for (const surface of thumbAtlasSurfaces) {
     atlases.push(await surfaceToBitmap(surface.canvas));
+  }
+
+  const maskAtlases: ImageBitmap[] = [];
+  for (const surface of maskAtlasSurfaces) {
+    maskAtlases.push(await surfaceToBitmap(surface.canvas));
   }
 
   let autoTrays;
@@ -353,10 +475,14 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
   return {
     atlases,
     frames,
+    maskAtlases,
+    maskFrames,
+    maskAtlasSize: ATLAS_SIZE,
+    maskScale,
     colorFeatures,
     pieceWidth,
     pieceHeight,
-    spriteScale,
+    spriteScale: thumbScale,
     boardWidth: pieceWidth * cols,
     boardHeight: pieceHeight * rows,
     autoTrays,

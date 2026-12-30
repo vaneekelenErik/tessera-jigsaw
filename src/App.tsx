@@ -68,7 +68,7 @@ export function App() {
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
     URL.revokeObjectURL(oldSession.imageUrl);
-    for (const bmp of oldSession.baked.atlases) {
+    for (const bmp of [...oldSession.baked.atlases, ...oldSession.baked.maskAtlases]) {
       try {
         bmp.close();
       } catch {

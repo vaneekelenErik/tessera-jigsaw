@@ -1,6 +1,7 @@
-import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
+import { Bytes, deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { getPuzzleAsset, savePuzzleAsset } from './db';
+import type { AvifEncodeRequest, AvifEncodeResponse } from '../worker/avifEncoderWorker';
 
 export type PhotoStorageKind = 'sample' | 'firestore_photo' | 'r2_url';
 
@@ -24,8 +25,9 @@ export interface PhotoUploadRequest {
 
 /**
  * Swappable photo storage contract.
- * Default implementation stores built-in sample URLs by reference and compresses
- * user-uploaded photos into Firestore (`puzzlePhotos/{puzzleId}`).
+ * Default implementation stores built-in sample URLs by reference and encodes
+ * user-uploaded photos as compact binary `Bytes` (AVIF with SharpYUV or WebP/JPEG fallback)
+ * in Firestore (`puzzlePhotos/{puzzleId}`), achieving up to 2600px within the 1 MiB cap.
  * A Cloudflare R2 provider can implement this exact interface later without
  * touching React components or Firestore puzzle state.
  */
@@ -43,21 +45,92 @@ export interface PhotoStorageProvider {
   }): Promise<void>;
 }
 
-const MAX_PHOTO_DATA_URL_CHARS = 860_000;
+// Firestore native `Bytes` has 0% Base64 overhead -> up to 900 KB of pure compressed image bytes!
+const MAX_FIRESTORE_IMAGE_BYTES = 900_000;
 const MAX_THUMB_DATA_URL_CHARS = 135_000;
+const CLOUD_PHOTO_MAX_EDGE = 2600;
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Failed to encode image as data URL'));
+let avifDecodeSupportPromise: Promise<boolean> | null = null;
+let avifWorkerInstance: Worker | null = null;
+let avifReqSeq = 0;
+
+// Minimal valid 1x1 AVIF buffer to probe native browser AVIF decoding support in <2ms
+const TINY_AVIF_BASE64 =
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=';
+
+function checkAvifDecodeSupported(): Promise<boolean> {
+  if (!avifDecodeSupportPromise) {
+    avifDecodeSupportPromise = (async () => {
+      try {
+        const bin = atob(TINY_AVIF_BASE64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/avif' }));
+        bmp.close();
+        return true;
+      } catch {
+        return false;
       }
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('FileReader error'));
-    reader.readAsDataURL(blob);
+    })();
+  }
+  return avifDecodeSupportPromise;
+}
+
+function encodeAvifInWorker(
+  imageData: ImageData,
+  quality: number,
+  speed = 7,
+  timeoutMs = 10_000
+): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    try {
+      if (!avifWorkerInstance) {
+        avifWorkerInstance = new Worker(
+          new URL('../worker/avifEncoderWorker.ts', import.meta.url),
+          { type: 'module' }
+        );
+      }
+      const worker = avifWorkerInstance;
+      const reqId = `avif-${++avifReqSeq}`;
+
+      // Copy pixel buffer so we can transfer it cleanly without mutating caller's ImageData
+      const copy = new Uint8Array(imageData.data.byteLength);
+      copy.set(imageData.data);
+
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        worker.removeEventListener('message', onMsg);
+        resolve(null);
+      }, timeoutMs);
+
+      const onMsg = (ev: MessageEvent<AvifEncodeResponse>) => {
+        if (ev.data.id !== reqId) return;
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        worker.removeEventListener('message', onMsg);
+        if (ev.data.avifBuffer && ev.data.avifBuffer.byteLength > 0) {
+          resolve(new Uint8Array(ev.data.avifBuffer));
+        } else {
+          resolve(null);
+        }
+      };
+
+      worker.addEventListener('message', onMsg);
+      const req: AvifEncodeRequest = {
+        id: reqId,
+        rgbaBuffer: copy.buffer,
+        width: imageData.width,
+        height: imageData.height,
+        quality,
+        speed,
+      };
+      worker.postMessage(req, [copy.buffer]);
+    } catch {
+      resolve(null);
+    }
   });
 }
 
@@ -66,56 +139,175 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   return res.blob();
 }
 
-async function encodeImageWithinLimit(
-  blob: Blob,
-  maxEdge: number,
-  maxChars: number
-): Promise<{ dataUrl: string; mimeType: 'image/webp' | 'image/jpeg'; width: number; height: number }> {
+async function canvasToBlobBytes(
+  canvas: HTMLCanvasElement,
+  mime: 'image/webp' | 'image/jpeg',
+  quality: number
+): Promise<{ bytes: Uint8Array; mimeType: 'image/webp' | 'image/jpeg' } | null> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), mime, quality)
+  );
+  if (!blob) return null;
+  // Safari returns image/png when asked for image/webp — reject unintended PNG fallback
+  if (mime === 'image/webp' && blob.type !== 'image/webp') return null;
+  const buf = await blob.arrayBuffer();
+  return { bytes: new Uint8Array(buf), mimeType: mime };
+}
+
+/**
+ * Encodes a photo into native binary bytes (<= 900 KB) maximizing visual sharpness:
+ * 1. If original file is already a crisp web format <= 900 KB & <= 2600 px, store untouched (0 re-encode loss!).
+ * 2. Otherwise try SharpYUV AVIF via background Web Worker (30-46% smaller than JPEG -> preserves up to 2600px!).
+ * 3. Seamless fallback to WebP / JPEG binary bytes if AVIF unavailable or exceeds budget.
+ */
+async function encodeCloudPhotoBytes(blob: Blob): Promise<{
+  bytes: Uint8Array;
+  mimeType: 'image/avif' | 'image/webp' | 'image/jpeg' | 'image/png';
+  width: number;
+  height: number;
+}> {
   const bitmap = await createImageBitmap(blob);
   try {
-    let targetMaxEdge = maxEdge;
-    const qualities = [0.84, 0.76, 0.66, 0.56, 0.46];
+    const srcW = bitmap.width;
+    const srcH = bitmap.height;
+    const srcMime = (blob.type || '').toLowerCase();
 
-    for (let pass = 0; pass < 3; pass++) {
-      const scale = Math.min(1, targetMaxEdge / Math.max(bitmap.width, bitmap.height, 1));
-      const w = Math.max(32, Math.round(bitmap.width * scale));
-      const h = Math.max(32, Math.round(bitmap.height * scale));
+    // Zero-loss fast path: already crisp & within our 900 KB binary budget!
+    if (
+      blob.size >= 16 &&
+      blob.size <= MAX_FIRESTORE_IMAGE_BYTES &&
+      srcW >= 32 &&
+      srcH >= 32 &&
+      Math.max(srcW, srcH) <= CLOUD_PHOTO_MAX_EDGE &&
+      (srcMime === 'image/avif' ||
+        srcMime === 'image/webp' ||
+        srcMime === 'image/jpeg' ||
+        srcMime === 'image/png')
+    ) {
+      const raw = new Uint8Array(await blob.arrayBuffer());
+      return {
+        bytes: raw,
+        mimeType: srcMime as 'image/avif' | 'image/webp' | 'image/jpeg' | 'image/png',
+        width: srcW,
+        height: srcH,
+      };
+    }
+
+    const canDecodeAvif = await checkAvifDecodeSupported();
+    const edgeSteps = [CLOUD_PHOTO_MAX_EDGE, 2048, 1600, 1280];
+
+    // Pass 1: Try SharpYUV AVIF in Web Worker (best perceptual sharpness per byte!)
+    if (canDecodeAvif) {
+      for (const maxEdge of edgeSteps.slice(0, 2)) {
+        const scale = Math.min(1, maxEdge / Math.max(srcW, srcH, 1));
+        const w = Math.max(32, Math.round(srcW * scale));
+        const h = Math.max(32, Math.round(srcH * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
+        if (!ctx) break;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        canvas.width = 0;
+        canvas.height = 0;
+
+        for (const q of [68, 58, 48]) {
+          const avifBytes = await encodeAvifInWorker(imgData, q, 7);
+          if (!avifBytes) break; // Worker failed/timed out -> jump immediately to fast WebP/JPEG
+          if (avifBytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+            return { bytes: avifBytes, mimeType: 'image/avif', width: w, height: h };
+          }
+        }
+      }
+    }
+
+    // Pass 2: Fast native WebP -> JPEG binary fallback (still +45% larger budget than Base64!)
+    const qualities = [0.88, 0.80, 0.72, 0.62, 0.52];
+    for (const maxEdge of edgeSteps) {
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH, 1));
+      const w = Math.max(32, Math.round(srcW * scale));
+      const h = Math.max(32, Math.round(srcH * scale));
 
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
       if (!ctx) throw new Error('Unable to create canvas context for photo compression');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(bitmap, 0, 0, w, h);
 
-      for (const quality of qualities) {
-        const webpUrl = canvas.toDataURL('image/webp', quality);
-        const isWebp = webpUrl.startsWith('data:image/webp;base64,');
-        const candidateUrl = isWebp ? webpUrl : canvas.toDataURL('image/jpeg', quality);
-        const mimeType: 'image/webp' | 'image/jpeg' = isWebp ? 'image/webp' : 'image/jpeg';
-
-        if (candidateUrl.length <= maxChars) {
-          return { dataUrl: candidateUrl, mimeType, width: w, height: h };
+      for (const q of qualities) {
+        const webpRes = await canvasToBlobBytes(canvas, 'image/webp', q);
+        if (webpRes && webpRes.bytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+          canvas.width = 0;
+          canvas.height = 0;
+          return { bytes: webpRes.bytes, mimeType: 'image/webp', width: w, height: h };
+        }
+        const jpgRes = await canvasToBlobBytes(canvas, 'image/jpeg', q);
+        if (jpgRes && jpgRes.bytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+          canvas.width = 0;
+          canvas.height = 0;
+          return { bytes: jpgRes.bytes, mimeType: 'image/jpeg', width: w, height: h };
         }
       }
-
-      targetMaxEdge = Math.round(targetMaxEdge * 0.75);
+      canvas.width = 0;
+      canvas.height = 0;
     }
 
-    // Final guaranteed-compact fallback
-    const fallbackScale = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height, 1));
-    const fw = Math.max(32, Math.round(bitmap.width * fallbackScale));
-    const fh = Math.max(32, Math.round(bitmap.height * fallbackScale));
+    // Guaranteed compact fallback
+    const fbScale = Math.min(1, 960 / Math.max(srcW, srcH, 1));
+    const fw = Math.max(32, Math.round(srcW * fbScale));
+    const fh = Math.max(32, Math.round(srcH * fbScale));
+    const fbCanvas = document.createElement('canvas');
+    fbCanvas.width = fw;
+    fbCanvas.height = fh;
+    const fbCtx = fbCanvas.getContext('2d');
+    if (!fbCtx) throw new Error('Unable to create fallback canvas context');
+    fbCtx.drawImage(bitmap, 0, 0, fw, fh);
+    const fbRes = await canvasToBlobBytes(fbCanvas, 'image/jpeg', 0.6);
+    fbCanvas.width = 0;
+    fbCanvas.height = 0;
+    if (!fbRes) throw new Error('Failed to encode photo for storage');
+    return { bytes: fbRes.bytes, mimeType: 'image/jpeg', width: fw, height: fh };
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function encodeThumbnailDataUrl(blob: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height, 1));
+    const w = Math.max(32, Math.round(bitmap.width * scale));
+    const h = Math.max(32, Math.round(bitmap.height * scale));
     const canvas = document.createElement('canvas');
-    canvas.width = fw;
-    canvas.height = fh;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Unable to create fallback canvas context');
-    ctx.drawImage(bitmap, 0, 0, fw, fh);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.55);
-    return { dataUrl, mimeType: 'image/jpeg', width: fw, height: fh };
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w, h);
+
+    for (const q of [0.82, 0.72, 0.6]) {
+      const webpUrl = canvas.toDataURL('image/webp', q);
+      const url = webpUrl.startsWith('data:image/webp;base64,')
+        ? webpUrl
+        : canvas.toDataURL('image/jpeg', q);
+      if (url.length <= MAX_THUMB_DATA_URL_CHARS) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return url;
+      }
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+    return '';
   } finally {
     bitmap.close();
   }
@@ -143,12 +335,7 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
       let thumbDataUrl = '';
       try {
         if (req.thumbnailBlob) {
-          const encoded = await encodeImageWithinLimit(
-            req.thumbnailBlob,
-            320,
-            MAX_THUMB_DATA_URL_CHARS
-          );
-          thumbDataUrl = encoded.dataUrl;
+          thumbDataUrl = await encodeThumbnailDataUrl(req.thumbnailBlob);
         }
       } catch {
         thumbDataUrl = '';
@@ -160,26 +347,14 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
       };
     }
 
-    // Custom user photo: encode crisp WebP/JPEG safely under Firestore's 1 MiB document cap
-    const encodedFull = await encodeImageWithinLimit(
-      req.imageBlob,
-      1600,
-      MAX_PHOTO_DATA_URL_CHARS
-    );
+    // Custom user photo: encode as binary Bytes (AVIF SharpYUV or WebP/JPEG fallback) up to 2600px!
+    const encodedFull = await encodeCloudPhotoBytes(req.imageBlob);
 
-    const thumbSource = req.thumbnailBlob ?? req.imageBlob;
     let thumbDataUrl = '';
     try {
-      const encodedThumb = await encodeImageWithinLimit(
-        thumbSource,
-        360,
-        MAX_THUMB_DATA_URL_CHARS
-      );
-      thumbDataUrl = encodedThumb.dataUrl;
+      thumbDataUrl = await encodeThumbnailDataUrl(req.thumbnailBlob ?? req.imageBlob);
     } catch {
-      thumbDataUrl = await blobToDataUrl(thumbSource).then((u) =>
-        u.length <= MAX_THUMB_DATA_URL_CHARS ? u : ''
-      );
+      thumbDataUrl = '';
     }
 
     const photoPath = `puzzlePhotos/${req.puzzleId}`;
@@ -188,7 +363,7 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
         ownerId: req.uid,
         puzzleId: req.puzzleId,
         mimeType: encodedFull.mimeType,
-        imageDataUrl: encodedFull.dataUrl,
+        imageBytes: Bytes.fromUint8Array(encodedFull.bytes),
         width: encodedFull.width,
         height: encodedFull.height,
         createdAt: req.createdAt,
@@ -237,7 +412,7 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
       return resp.blob();
     }
 
-    // 4. Firestore `puzzlePhotos/{puzzleId}` document
+    // 4. Firestore `puzzlePhotos/{puzzleId}` document (supports new binary Bytes + legacy DataURL)
     const photoDocId = params.photoSource || params.puzzleId;
     const photoPath = `puzzlePhotos/${photoDocId}`;
     let snap;
@@ -252,16 +427,25 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
     }
 
     const data = snap.data() as {
+      mimeType?: string;
+      imageBytes?: Bytes;
       imageDataUrl?: string;
       width?: number;
       height?: number;
       createdAt?: number;
     };
-    if (!data.imageDataUrl) {
+
+    let blob: Blob;
+    if (data.imageBytes && typeof data.imageBytes.toUint8Array === 'function') {
+      const raw = data.imageBytes.toUint8Array();
+      const copy = new Uint8Array(raw.byteLength);
+      copy.set(raw);
+      blob = new Blob([copy], { type: data.mimeType || 'image/avif' });
+    } else if (data.imageDataUrl) {
+      blob = await dataUrlToBlob(data.imageDataUrl);
+    } else {
       throw new Error('Saved puzzle photo data is incomplete.');
     }
-
-    const blob = await dataUrlToBlob(data.imageDataUrl);
 
     // Populate local IndexedDB cache so future opens on this device are instant
     try {

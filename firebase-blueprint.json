@@ -120,13 +120,13 @@
         },
         "mimeType": {
           "type": "string",
-          "description": "Image MIME type",
-          "pattern": "^image/(webp|jpeg|png)$"
+          "description": "Image MIME type (AVIF with SharpYUV preferred, WebP/JPEG/PNG supported)",
+          "pattern": "^image/(avif|webp|jpeg|png)$"
         },
-        "imageDataUrl": {
+        "imageBytes": {
           "type": "string",
-          "description": "Compressed image data URL sized under Firestore document limits",
-          "maxLength": 920000
+          "format": "byte",
+          "description": "Raw binary Firestore Bytes payload of the compressed puzzle photo (up to 920,000 bytes, zero Base64 overhead)"
         },
         "width": {
           "type": "integer",
@@ -145,7 +145,7 @@
         "ownerId",
         "puzzleId",
         "mimeType",
-        "imageDataUrl",
+        "imageBytes",
         "width",
         "height",
         "createdAt"

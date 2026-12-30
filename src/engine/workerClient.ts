@@ -29,10 +29,11 @@ export async function slicePuzzleInWorker(params: {
   const supportsWorkerOffscreen =
     typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 
-  if (!supportsWorkerOffscreen) {
+  const runOnMainThread = async (existingBitmap?: ImageBitmap): Promise<BakedPuzzleAtlasResult> => {
+    const bmp = existingBitmap ?? (await createImageBitmap(imageBlob));
     try {
       return await bakePuzzleAtlases({
-        imageBitmap: bitmap,
+        imageBitmap: bmp,
         rows,
         cols,
         seed,
@@ -41,8 +42,16 @@ export async function slicePuzzleInWorker(params: {
         onProgress: (stage, percent, message) => onProgress?.({ stage, percent, message }),
       });
     } finally {
-      bitmap.close();
+      try {
+        bmp.close();
+      } catch {
+        // ignore already closed/detached bitmap
+      }
     }
+  };
+
+  if (!supportsWorkerOffscreen) {
+    return runOnMainThread(bitmap);
   }
 
   return new Promise<BakedPuzzleAtlasResult>((resolve, reject) => {
@@ -52,28 +61,12 @@ export async function slicePuzzleInWorker(params: {
         type: 'module',
       });
     } catch {
-      // Fallback if bundler/environment blocks module workers
-      bakePuzzleAtlases({
-        imageBitmap: bitmap,
-        rows,
-        cols,
-        seed,
-        runAutoSort,
-        edgeDetection,
-        onProgress: (stage, percent, message) => onProgress?.({ stage, percent, message }),
-      })
-        .then((res) => {
-          bitmap.close();
-          resolve(res);
-        })
-        .catch((err) => {
-          bitmap.close();
-          reject(err);
-        });
+      runOnMainThread(bitmap).then(resolve, reject);
       return;
     }
 
     const requestId = `slice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
 
     const cleanup = () => {
       worker.onmessage = null;
@@ -83,22 +76,31 @@ export async function slicePuzzleInWorker(params: {
 
     worker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
       const msg = event.data;
-      if (!msg || msg.requestId !== requestId) return;
+      if (!msg || msg.requestId !== requestId || settled) return;
 
       if (msg.type === 'PROGRESS') {
         onProgress?.({ stage: msg.stage, percent: msg.percent, message: msg.message });
       } else if (msg.type === 'SLICE_COMPLETE') {
+        settled = true;
         cleanup();
         resolve(msg.result);
       } else if (msg.type === 'ERROR') {
+        settled = true;
         cleanup();
         reject(new Error(msg.error));
       }
     };
 
     worker.onerror = (err) => {
+      if (settled) return;
+      settled = true;
       cleanup();
-      reject(new Error(err.message || 'Puzzle slicing worker failed'));
+      console.warn(
+        '[Tessera] Slicing worker failed to initialize, falling back to main thread:',
+        err.message || err.type
+      );
+      // Original bitmap was transferred to the worker; decode a fresh bitmap from imageBlob
+      runOnMainThread().then(resolve, reject);
     };
 
     const req: SliceWorkerRequest = {

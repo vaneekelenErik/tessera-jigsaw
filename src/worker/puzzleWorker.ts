@@ -37,8 +37,8 @@ ctx.onmessage = async (event: MessageEvent<SliceWorkerRequest>) => {
       result,
     };
 
-    // Zero-copy transfer of baked 2048x2048 atlas ImageBitmaps back to main thread
-    ctx.postMessage(response, result.atlases);
+    // Zero-copy transfer of baked tray & GPU mask atlas ImageBitmaps back to main thread
+    ctx.postMessage(response, [...result.atlases, ...result.maskAtlases]);
   } catch (err) {
     try {
       msg.imageBitmap?.close();

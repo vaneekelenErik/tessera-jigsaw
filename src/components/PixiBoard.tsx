@@ -9,9 +9,12 @@ import {
   Container,
   Graphics,
   ImageSource,
+  Mesh,
   Rectangle,
   Sprite,
   Texture,
+  type Geometry,
+  type Shader,
 } from 'pixi.js';
 import type {
   BakedPuzzleAtlasResult,
@@ -23,6 +26,10 @@ import type {
 import { drawAllCutLines, generateEdgeGraph } from '../engine/grid';
 import { findClusterSnapMatch, rotateVec } from '../engine/unionFind';
 import { audioEngine } from '../engine/audio';
+import {
+  createFullResPieceShader,
+  createPieceQuadGeometry,
+} from '../engine/pieceShader';
 
 export interface PixiBoardHandle {
   fitToScreen: () => void;
@@ -76,7 +83,7 @@ interface PixiBoardProps {
 
 interface PieceVisual {
   id: number;
-  sprite: Sprite;
+  sprite: Mesh<Geometry, Shader> | Sprite;
   shadow: Sprite;
   /** Animated visual overrides (for 120ms spring rotation, 100ms magnetic snap, tidy tween) */
   animStartX?: number;
@@ -226,9 +233,12 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     let destroyed = false;
     const app = new Application();
 
-    // Textures & sources we must explicitly destroy for iOS Safari VRAM hygiene
+    // Textures, shaders & geometries we must explicitly destroy for iOS Safari VRAM hygiene
     const ownedBaseTextures: Texture[] = [];
+    const ownedMaskTextures: Texture[] = [];
     const ownedPieceTextures: Texture[] = [];
+    const ownedGeometries: Geometry[] = [];
+    const ownedShaders: Shader[] = [];
     let fullPhotoTexture: Texture | null = null;
     let cutLinesTexture: Texture | null = null;
     let cleanupListeners: (() => void) | null = null;
@@ -238,7 +248,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         resizeTo: host,
         antialias: true,
         backgroundAlpha: 0,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        resolution: Math.min(window.devicePixelRatio || 1, 3),
         autoDensity: true,
         preference: 'webgl',
       });
@@ -255,16 +265,6 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       canvas.style.touchAction = 'none';
       host.innerHTML = '';
       host.appendChild(canvas);
-
-      // Build WebGL textures from baked 2048x2048 atlas ImageBitmaps
-      for (const bitmap of baked.atlases) {
-        const source = new ImageSource({
-          resource: bitmap,
-          scaleMode: 'linear',
-          autoGenerateMipmaps: true,
-        });
-        ownedBaseTextures.push(new Texture({ source }));
-      }
 
       const visuals = new Map<number, PieceVisual>();
 
@@ -312,17 +312,23 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       const fxGraphics = new Graphics();
       world.addChild(fxGraphics);
 
-      // Load original crisp photo texture for Ghost Peek, Shuffle Intro, & Completion Reveal
+      // Load original 100% native full-resolution photo texture (used directly by Tier 2 piece shader,
+      // Ghost Peek, Shuffle Intro, & Completion Reveal — zero downsampling!)
       const loadFullPhoto = async () => {
         try {
           const resp = await fetch(imageUrl);
           const blob = await resp.blob();
-          const bmp = await createImageBitmap(blob);
+          const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
           if (destroyed) {
             bmp.close();
             return;
           }
-          const src = new ImageSource({ resource: bmp, scaleMode: 'linear' });
+          const src = new ImageSource({
+            resource: bmp,
+            scaleMode: 'linear',
+            autoGenerateMipmaps: true,
+            maxAnisotropy: 8,
+          });
           fullPhotoTexture = new Texture({ source: src });
 
           ghostSprite.texture = fullPhotoTexture;
@@ -338,11 +344,13 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             revealPhotoSprite.alpha = 1;
           }
         } catch {
-          // Non-fatal if preview image fails
+          // Non-fatal: falls back to tray atlas sprites below
         }
       };
 
       const fullPhotoPromise = loadFullPhoto();
+      await fullPhotoPromise;
+      if (destroyed) return;
 
       // Draw board guide mat frame
       const drawBoardGuide = (theme: MatTheme) => {
@@ -386,31 +394,90 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       };
       drawBoardGuide(matThemeRef.current);
 
-      // Instantiate sprites for every piece
-      const invScale = 1 / baked.spriteScale;
-      for (const frame of baked.frames) {
-        const baseTex = ownedBaseTextures[frame.atlasIndex];
-        const tex = new Texture({
-          source: baseTex.source,
-          frame: new Rectangle(frame.x, frame.y, frame.w, frame.h),
-        });
-        ownedPieceTextures.push(tex);
+      // Instantiate board pieces using Tier 2 full-resolution GPU Mesh + Mask/Bevel shader!
+      const useTier2Gpu = Boolean(
+        fullPhotoTexture && baked.maskAtlases.length > 0 && baked.maskFrames.length === baked.frames.length
+      );
 
-        const anchorX = frame.centerOffsetX / frame.w;
-        const anchorY = frame.centerOffsetY / frame.h;
+      if (useTier2Gpu && fullPhotoTexture) {
+        for (const maskBitmap of baked.maskAtlases) {
+          const maskSource = new ImageSource({
+            resource: maskBitmap,
+            scaleMode: 'linear',
+            autoGenerateMipmaps: true,
+            maxAnisotropy: 8,
+          });
+          const maskTex = new Texture({ source: maskSource });
+          ownedMaskTextures.push(maskTex);
+          ownedShaders.push(createFullResPieceShader(fullPhotoTexture, maskTex));
+        }
 
-        const sprite = new Sprite(tex);
-        sprite.anchor.set(anchorX, anchorY);
-        sprite.scale.set(invScale);
+        const invMaskScale = 1 / baked.maskScale;
+        for (const mFrame of baked.maskFrames) {
+          const maskTex = ownedMaskTextures[mFrame.atlasIndex];
+          const shader = ownedShaders[mFrame.atlasIndex];
+          const geometry = createPieceQuadGeometry(mFrame, baked.maskAtlasSize);
+          ownedGeometries.push(geometry);
 
-        const shadow = new Sprite(tex);
-        shadow.anchor.set(anchorX, anchorY);
-        shadow.scale.set(invScale);
-        shadow.tint = 0x090b0f;
-        shadow.alpha = 0.30;
-        shadow.visible = false;
+          const pieceMesh = new Mesh<Geometry, Shader>({
+            geometry,
+            shader,
+            roundPixels: false,
+          });
 
-        visuals.set(frame.pieceId, { id: frame.pieceId, sprite, shadow });
+          // Crisp drop shadow sprite using the exact same anti-aliased Bézier cutout frame
+          const shadowTex = new Texture({
+            source: maskTex.source,
+            frame: new Rectangle(mFrame.x, mFrame.y, mFrame.w, mFrame.h),
+          });
+          ownedPieceTextures.push(shadowTex);
+
+          const shadow = new Sprite(shadowTex);
+          shadow.anchor.set(mFrame.centerOffsetX / mFrame.w, mFrame.centerOffsetY / mFrame.h);
+          shadow.scale.set(invMaskScale);
+          shadow.tint = 0x090b0f;
+          shadow.alpha = 0.30;
+          shadow.visible = false;
+
+          visuals.set(mFrame.pieceId, { id: mFrame.pieceId, sprite: pieceMesh, shadow });
+        }
+      } else {
+        // Defensive fallback if full-res photo texture could not be decoded
+        for (const bitmap of baked.atlases) {
+          const source = new ImageSource({
+            resource: bitmap,
+            scaleMode: 'linear',
+            autoGenerateMipmaps: true,
+            maxAnisotropy: 8,
+          });
+          ownedBaseTextures.push(new Texture({ source }));
+        }
+
+        const invScale = 1 / baked.spriteScale;
+        for (const frame of baked.frames) {
+          const baseTex = ownedBaseTextures[frame.atlasIndex];
+          const tex = new Texture({
+            source: baseTex.source,
+            frame: new Rectangle(frame.x, frame.y, frame.w, frame.h),
+          });
+          ownedPieceTextures.push(tex);
+
+          const anchorX = frame.centerOffsetX / frame.w;
+          const anchorY = frame.centerOffsetY / frame.h;
+
+          const sprite = new Sprite(tex);
+          sprite.anchor.set(anchorX, anchorY);
+          sprite.scale.set(invScale);
+
+          const shadow = new Sprite(tex);
+          shadow.anchor.set(anchorX, anchorY);
+          shadow.scale.set(invScale);
+          shadow.tint = 0x090b0f;
+          shadow.alpha = 0.30;
+          shadow.visible = false;
+
+          visuals.set(frame.pieceId, { id: frame.pieceId, sprite, shadow });
+        }
       }
 
       // Camera helpers
@@ -1623,12 +1690,21 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       runtimeRef.current = null;
       cleanupListeners?.();
 
-      // Explicit iOS Safari VRAM hygiene: destroy all textures & base ImageSources
+      // Explicit iOS Safari VRAM hygiene: destroy all textures, shaders, geometries & ImageSources
       for (const tex of ownedPieceTextures) {
         tex.destroy(false);
       }
       for (const base of ownedBaseTextures) {
         base.destroy(true);
+      }
+      for (const maskTex of ownedMaskTextures) {
+        maskTex.destroy(true);
+      }
+      for (const geom of ownedGeometries) {
+        geom.destroy(true);
+      }
+      for (const sh of ownedShaders) {
+        sh.destroy(false);
       }
       fullPhotoTexture?.destroy(true);
       cutLinesTexture?.destroy(true);

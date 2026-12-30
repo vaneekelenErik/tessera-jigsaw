@@ -8,6 +8,7 @@ const ACCEPTED_MIME_TYPES = new Set([
   'image/jpg',
   'image/png',
   'image/webp',
+  'image/avif',
   'image/heic',
   'image/heif',
 ]);
@@ -38,10 +39,10 @@ export function isHeicFile(file: File | Blob, filename = ''): boolean {
 export function validateImageFile(file: File): string | null {
   const type = (file.type || '').toLowerCase();
   const name = file.name.toLowerCase();
-  const hasKnownExt = /\.(jpe?g|png|webp|heic|heif)$/i.test(name);
+  const hasKnownExt = /\.(jpe?g|png|webp|avif|heic|heif)$/i.test(name);
 
   if (type && !ACCEPTED_MIME_TYPES.has(type) && !hasKnownExt) {
-    return 'Unsupported format. Please choose a JPEG, PNG, WebP, or HEIC photo.';
+    return 'Unsupported format. Please choose a JPEG, PNG, WebP, AVIF, or HEIC photo.';
   }
   if (file.size > 60 * 1024 * 1024) {
     return 'This image is over 60 MB. Please choose a smaller photo.';
@@ -50,10 +51,70 @@ export function validateImageFile(file: File): string | null {
 }
 
 /**
+ * Lightweight JPEG EXIF orientation reader so normal-orientation photos can bypass
+ * unnecessary lossy canvas re-encoding while rotated smartphone photos still bake cleanly.
+ */
+async function readJpegExifOrientation(blob: Blob): Promise<number> {
+  try {
+    const header = new DataView(await blob.slice(0, 65536).arrayBuffer());
+    if (header.byteLength < 12 || header.getUint16(0, false) !== 0xffd8) return 1;
+    let offset = 2;
+    while (offset + 4 <= header.byteLength) {
+      const marker = header.getUint16(offset, false);
+      offset += 2;
+      if (marker === 0xffe1) {
+        if (offset + 10 > header.byteLength) return 1;
+        // "Exif\0\0"
+        if (header.getUint32(offset + 2, false) !== 0x45786966) return 1;
+        const tiffStart = offset + 8;
+        const little = header.getUint16(tiffStart, false) === 0x4949;
+        const firstIfdOffset = header.getUint32(tiffStart + 4, little);
+        const ifdStart = tiffStart + firstIfdOffset;
+        if (ifdStart + 2 > header.byteLength) return 1;
+        const entries = header.getUint16(ifdStart, little);
+        for (let i = 0; i < entries; i++) {
+          const entry = ifdStart + 2 + i * 12;
+          if (entry + 10 > header.byteLength) break;
+          if (header.getUint16(entry, little) === 0x0112) {
+            return header.getUint16(entry + 8, little);
+          }
+        }
+        return 1;
+      } else if ((marker & 0xff00) !== 0xff00) {
+        break;
+      } else {
+        if (offset + 2 > header.byteLength) break;
+        const segLen = header.getUint16(offset, false);
+        offset += segLen;
+      }
+    }
+  } catch {
+    // Ignore malformed EXIF headers
+  }
+  return 1;
+}
+
+async function encodeHighQualityBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  // Prefer high-quality WebP where natively encoded (Chrome/Firefox), fall back to q=0.95 JPEG
+  const webp = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/webp', 0.94)
+  );
+  if (webp && webp.type === 'image/webp') return webp;
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Failed to encode normalized image.'))),
+      'image/jpeg',
+      0.95
+    );
+  });
+}
+
+/**
  * Decodes an image Blob/File with:
+ * - Zero double-compression pass-through for clean <=4096px uncropped photos
  * - HEIC/HEIF conversion via heic2any (dynamic import)
  * - Automatic EXIF orientation normalization (`imageOrientation: 'from-image'`)
- * - Wide-gamut Display P3 -> sRGB normalization via `{ colorSpace: 'srgb' }` canvas
  * - Resolution cap at 4096px longest edge to protect mobile GPU texture limits
  * - Optional normalized crop rect
  */
@@ -64,6 +125,7 @@ export async function ingestImageBlob(
 ): Promise<IngestedImage> {
   let workingBlob: Blob = source;
   const filename = source instanceof File ? source.name : titleHint ?? 'Untitled Puzzle';
+  let wasConvertedFromHeic = false;
 
   // 1. Decode HEIC/HEIF if needed
   if (isHeicFile(source, filename)) {
@@ -73,11 +135,11 @@ export async function ingestImageBlob(
       const converted = await converter({
         blob: source,
         toType: 'image/jpeg',
-        quality: 0.92,
+        quality: 0.95,
       });
       workingBlob = Array.isArray(converted) ? converted[0] : converted;
+      wasConvertedFromHeic = true;
     } catch {
-      // Some Safari versions decode HEIC natively — fall through to native decode
       workingBlob = source;
     }
   }
@@ -96,7 +158,6 @@ export async function ingestImageBlob(
     srcW = bitmap.width;
     srcH = bitmap.height;
   } catch {
-    // Fallback for browsers that do not support options on createImageBitmap
     const tempUrl = URL.createObjectURL(workingBlob);
     try {
       fallbackImg = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -125,28 +186,45 @@ export async function ingestImageBlob(
     const outW = Math.max(64, Math.round(sw * scale));
     const outH = Math.max(64, Math.round(sh * scale));
 
-    // 5. Render into an sRGB canvas (normalizes Display P3 -> sRGB & bakes EXIF rotation)
-    const canvas = document.createElement('canvas');
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D context unavailable.');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    const mime = (workingBlob.type || '').toLowerCase();
+    const isJpeg = mime === 'image/jpeg' || mime === 'image/jpg' || /\.jpe?g$/i.test(filename);
+    const exifOrientation = isJpeg ? await readJpegExifOrientation(workingBlob) : 1;
 
-    if (bitmap) {
-      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
-    } else if (fallbackImg) {
-      ctx.drawImage(fallbackImg, sx, sy, sw, sh, 0, 0, outW, outH);
+    // Pass original untouched bytes straight through whenever no crop/resize/EXIF-bake is needed
+    // to eliminate double lossy compression before GPU slicing & cloud AVIF encoding!
+    const canPassThrough =
+      !crop &&
+      scale === 1 &&
+      exifOrientation === 1 &&
+      !wasConvertedFromHeic &&
+      (mime === 'image/jpeg' ||
+        mime === 'image/png' ||
+        mime === 'image/webp' ||
+        mime === 'image/avif' ||
+        workingBlob.size > 0);
+
+    let normalizedBlob: Blob;
+    if (canPassThrough) {
+      normalizedBlob = workingBlob;
+    } else {
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas 2D context unavailable.');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      if (bitmap) {
+        ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
+      } else if (fallbackImg) {
+        ctx.drawImage(fallbackImg, sx, sy, sw, sh, 0, 0, outW, outH);
+      }
+
+      normalizedBlob = await encodeHighQualityBlob(canvas);
+      canvas.width = 0;
+      canvas.height = 0;
     }
-
-    const normalizedBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed to encode normalized image.'))),
-        'image/jpeg',
-        0.92
-      );
-    });
 
     // 6. Generate lightweight library thumbnail
     const thumbScale = Math.min(1, THUMB_MAX_PX / Math.max(outW, outH));
@@ -157,20 +235,23 @@ export async function ingestImageBlob(
     if (tCtx) {
       tCtx.imageSmoothingEnabled = true;
       tCtx.imageSmoothingQuality = 'high';
-      tCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      if (bitmap) {
+        tCtx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      } else if (fallbackImg) {
+        tCtx.drawImage(fallbackImg, sx, sy, sw, sh, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      }
     }
 
-    const thumbnailBlob = await new Promise<Blob>((resolve) => {
-      thumbCanvas.toBlob(
-        (b) => resolve(b ?? normalizedBlob),
-        'image/jpeg',
-        0.82
-      );
-    });
+    const webpThumb = await new Promise<Blob | null>((resolve) =>
+      thumbCanvas.toBlob((b) => resolve(b), 'image/webp', 0.84)
+    );
+    const thumbnailBlob =
+      webpThumb && webpThumb.type === 'image/webp'
+        ? webpThumb
+        : await new Promise<Blob>((resolve) => {
+            thumbCanvas.toBlob((b) => resolve(b ?? normalizedBlob), 'image/jpeg', 0.84);
+          });
 
-    // Free temporary canvases immediately for mobile Safari memory hygiene
-    canvas.width = 0;
-    canvas.height = 0;
     thumbCanvas.width = 0;
     thumbCanvas.height = 0;
 
@@ -199,7 +280,6 @@ export async function ingestImageBlob(
 
 /**
  * Checks whether the uploaded image resolution is gently low for the selected piece count.
- * E.g. PRD AC: warns if < 1200px wide for 800 pieces (roughly < 38px per piece edge).
  */
 export function getLowResolutionWarning(
   width: number,
