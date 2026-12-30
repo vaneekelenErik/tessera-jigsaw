@@ -86,6 +86,9 @@ input {
 
 .studio-page {
   min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background:
     radial-gradient(circle at 12% 8%, rgba(217, 155, 102, 0.14), transparent 46%),
     radial-gradient(circle at 88% 18%, rgba(61, 117, 105, 0.09), transparent 42%),
@@ -196,6 +199,13 @@ input {
   grid-template-columns: minmax(0, 1.25fr) minmax(340px, 0.92fr);
   gap: 28px;
   align-items: start;
+  width: 100%;
+}
+
+.studio-photo-column,
+.studio-config-column {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Upload Dropzone */
@@ -259,22 +269,33 @@ input {
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: var(--shadow-md);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .photo-preview-stage {
   background: #1c2128;
   padding: 18px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 280px;
   max-height: 430px;
+  overflow: hidden;
 }
 
 .photo-crop-frame {
   position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   max-width: 100%;
   max-height: 394px;
+  min-width: 0;
   line-height: 0;
   border-radius: 8px;
   overflow: hidden;
@@ -285,6 +306,8 @@ input {
   display: block;
   max-width: 100%;
   max-height: 394px;
+  width: auto;
+  height: auto;
   object-fit: contain;
 }
 
@@ -303,6 +326,8 @@ input {
   justify-content: space-between;
   gap: 10px;
   border-top: 1px solid var(--border-subtle);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .photo-title-input {
@@ -316,6 +341,7 @@ input {
   color: var(--ink-primary);
   padding: 5px 8px;
   border-radius: 8px;
+  text-overflow: ellipsis;
   transition: background 140ms ease, border-color 140ms ease;
 }
 
@@ -2472,7 +2498,7 @@ input {
 
 @media (max-width: 960px) {
   .studio-create-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2486,12 +2512,18 @@ input {
   }
 
   .sample-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sample-card {
     flex-direction: row;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .sample-meta {
+    min-width: 0;
   }
 
   .sample-thumb {
@@ -3562,11 +3594,18 @@ button,
 
   .photo-preview-stage {
     padding: 10px;
+    min-height: 170px;
+    max-height: 38dvh;
+  }
+
+  .photo-crop-frame {
+    max-width: 100%;
+    max-height: calc(38dvh - 20px);
   }
 
   .photo-preview-img {
     max-width: 100%;
-    max-height: 34dvh;
+    max-height: calc(38dvh - 20px);
     width: auto;
     height: auto;
   }
@@ -3574,19 +3613,26 @@ button,
   .photo-preview-bar {
     padding: 10px 12px;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .photo-title-input {
     min-width: 0;
-    flex: 1 1 160px;
+    flex: none;
     width: 100%;
   }
 
   .photo-preview-actions {
-    flex-shrink: 0;
-    display: inline-flex;
-    gap: 6px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .photo-preview-actions .btn-ghost-sm {
+    justify-content: center;
+    width: 100%;
   }
 
   /* Prevent iOS Safari input auto-zoom (>= 16px font-size) */
