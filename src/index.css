@@ -2331,11 +2331,14 @@ input {
 }
 
 .table-settings-popover {
-  position: absolute;
-  bottom: calc(100% + 12px);
-  right: 0;
-  width: 268px;
-  background: rgba(16, 22, 34, 0.94);
+  position: fixed;
+  left: 50%;
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: 276px;
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  background: rgba(16, 22, 34, 0.95);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 252, 245, 0.16);
@@ -3831,6 +3834,7 @@ button,
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
     bottom: calc(66px + env(safe-area-inset-bottom));
+    transform: none;
     width: auto;
     max-width: 360px;
     margin: 0 auto;
@@ -3958,6 +3962,13 @@ button,
   .reference-peek-btn {
     width: 56px;
     height: 42px;
+  }
+
+  .table-settings-popover {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 68px);
+    padding: 10px 12px;
+    gap: 10px;
   }
 
   .profile-save-nudge {

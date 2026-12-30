@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
@@ -99,6 +100,7 @@ export function PuzzleWorkspace({
 
   const boardRef = useRef<PixiBoardHandle | null>(null);
   const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
+  const settingsPopoverRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<PuzzleState>(puzzleState);
   stateRef.current = puzzleState;
 
@@ -117,7 +119,10 @@ export function PuzzleWorkspace({
   useEffect(() => {
     if (!tableSettingsOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (settingsAnchorRef.current && !settingsAnchorRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideAnchor = Boolean(settingsAnchorRef.current?.contains(target));
+      const insidePopover = Boolean(settingsPopoverRef.current?.contains(target));
+      if (!insideAnchor && !insidePopover) {
         setTableSettingsOpen(false);
       }
     };
@@ -988,135 +993,139 @@ export function PuzzleWorkspace({
               <span className="hide-xs">Table</span>
             </button>
 
-            {tableSettingsOpen && (
-              <div
-                id="table-settings-popover"
-                className="table-settings-popover"
-                role="dialog"
-                aria-label="Table settings"
-              >
-                <div className="table-pref-group">
-                  <span className="table-pref-label">Table mat</span>
-                  <div className="table-pref-mats" role="group" aria-label="Table mat theme">
-                    {(
-                      [
-                        { id: 'dark', label: 'Dark' },
-                        { id: 'mid', label: 'Neutral' },
-                        { id: 'light', label: 'Light' },
-                      ] as const
-                    ).map((m) => (
+            {tableSettingsOpen &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  ref={settingsPopoverRef}
+                  id="table-settings-popover"
+                  className="table-settings-popover"
+                  role="dialog"
+                  aria-label="Table settings"
+                >
+                  <div className="table-pref-group">
+                    <span className="table-pref-label">Table mat</span>
+                    <div className="table-pref-mats" role="group" aria-label="Table mat theme">
+                      {(
+                        [
+                          { id: 'dark', label: 'Dark' },
+                          { id: 'mid', label: 'Neutral' },
+                          { id: 'light', label: 'Light' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          id={`btn-mat-${m.id}`}
+                          className={`table-pref-chip${puzzleState.settings.matTheme === m.id ? ' is-active' : ''}`}
+                          onClick={() => handleMatThemeChange(m.id)}
+                        >
+                          <span className={`mat-dot mat-swatch-${m.id}`} />
+                          <span>{m.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* One-handed mobile zoom controls (complementing native pinch-zoom) */}
+                  <div className="table-pref-row table-pref-mobile-only">
+                    <div className="table-pref-text">
+                      <span className="table-pref-label">Board zoom</span>
+                      <span className="table-pref-sub">Or pinch with two fingers</span>
+                    </div>
+                    <div className="table-pref-zoom-controls">
                       <button
-                        key={m.id}
                         type="button"
-                        id={`btn-mat-${m.id}`}
-                        className={`table-pref-chip${puzzleState.settings.matTheme === m.id ? ' is-active' : ''}`}
-                        onClick={() => handleMatThemeChange(m.id)}
+                        className="table-pref-zoom-btn"
+                        onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
+                        aria-label="Zoom out"
                       >
-                        <span className={`mat-dot mat-swatch-${m.id}`} />
-                        <span>{m.label}</span>
+                        <Minus size={14} />
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        className="table-pref-zoom-fit mono-num"
+                        onClick={() => boardRef.current?.fitToScreen()}
+                        aria-label="Reset zoom to fit board"
+                      >
+                        {zoomPercent}%
+                      </button>
+                      <button
+                        type="button"
+                        className="table-pref-zoom-btn"
+                        onClick={() => boardRef.current?.zoomBy(1.2)}
+                        aria-label="Zoom in"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                {/* One-handed mobile zoom controls (complementing native pinch-zoom) */}
-                <div className="table-pref-row table-pref-mobile-only">
-                  <div className="table-pref-text">
-                    <span className="table-pref-label">Board zoom</span>
-                    <span className="table-pref-sub">Or pinch with two fingers</span>
-                  </div>
-                  <div className="table-pref-zoom-controls">
-                    <button
-                      type="button"
-                      className="table-pref-zoom-btn"
-                      onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
-                      aria-label="Zoom out"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="table-pref-zoom-fit mono-num"
-                      onClick={() => boardRef.current?.fitToScreen()}
-                      aria-label="Reset zoom to fit board"
-                    >
-                      {zoomPercent}%
-                    </button>
-                    <button
-                      type="button"
-                      className="table-pref-zoom-btn"
-                      onClick={() => boardRef.current?.zoomBy(1.2)}
-                      aria-label="Zoom in"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="table-pref-row">
-                  <div className="table-pref-text">
-                    <span className="table-pref-label">Tap-to-Place</span>
-                    <span className="table-pref-sub">Tap piece, then tap board</span>
-                  </div>
-                  <button
-                    type="button"
-                    id="btn-tap-to-place-mode"
-                    className={`table-pref-toggle${tapToPlaceMode ? ' is-on' : ''}`}
-                    role="switch"
-                    aria-checked={tapToPlaceMode}
-                    onClick={() => {
-                      const next = !tapToPlaceMode;
-                      setTapToPlaceMode(next);
-                      if (!next) setSelectedTapPieceId(null);
-                    }}
-                  >
-                    {tapToPlaceMode ? 'On' : 'Off'}
-                  </button>
-                </div>
-
-                <div className="table-pref-row">
-                  <div className="table-pref-text">
-                    <span className="table-pref-label">Sound &amp; haptics</span>
-                    <span className="table-pref-sub">Snap clicks &amp; cues</span>
-                  </div>
-                  <button
-                    type="button"
-                    id="btn-sound-toggle"
-                    className={`table-pref-toggle${!muted ? ' is-on' : ''}`}
-                    role="switch"
-                    aria-checked={!muted}
-                    onClick={toggleMute}
-                  >
-                    {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                    <span>{muted ? 'Off' : 'On'}</span>
-                  </button>
-                </div>
-
-                {canSideDock && (
                   <div className="table-pref-row">
                     <div className="table-pref-text">
-                      <span className="table-pref-label">Tray layout</span>
-                      <span className="table-pref-sub">Top drawer or side rail</span>
+                      <span className="table-pref-label">Tap-to-Place</span>
+                      <span className="table-pref-sub">Tap piece, then tap board</span>
                     </div>
                     <button
                       type="button"
-                      id="btn-dock-mode-toggle"
-                      className="table-pref-toggle"
-                      onClick={() => setDockMode((m) => (m === 'top' ? 'right' : 'top'))}
+                      id="btn-tap-to-place-mode"
+                      className={`table-pref-toggle${tapToPlaceMode ? ' is-on' : ''}`}
+                      role="switch"
+                      aria-checked={tapToPlaceMode}
+                      onClick={() => {
+                        const next = !tapToPlaceMode;
+                        setTapToPlaceMode(next);
+                        if (!next) setSelectedTapPieceId(null);
+                      }}
                     >
-                      {dockMode === 'top' ? <PanelTop size={13} /> : <PanelRight size={13} />}
-                      <span>{dockMode === 'top' ? 'Top' : 'Side'}</span>
+                      {tapToPlaceMode ? 'On' : 'Off'}
                     </button>
                   </div>
-                )}
 
-                {puzzleState.settings.rotationEnabled && (
-                  <div className="table-pref-shortcut-note">
-                    Tap a piece or press <kbd>R</kbd> to rotate 90°.
+                  <div className="table-pref-row">
+                    <div className="table-pref-text">
+                      <span className="table-pref-label">Sound &amp; haptics</span>
+                      <span className="table-pref-sub">Snap clicks &amp; cues</span>
+                    </div>
+                    <button
+                      type="button"
+                      id="btn-sound-toggle"
+                      className={`table-pref-toggle${!muted ? ' is-on' : ''}`}
+                      role="switch"
+                      aria-checked={!muted}
+                      onClick={toggleMute}
+                    >
+                      {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                      <span>{muted ? 'Off' : 'On'}</span>
+                    </button>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {canSideDock && (
+                    <div className="table-pref-row">
+                      <div className="table-pref-text">
+                        <span className="table-pref-label">Tray layout</span>
+                        <span className="table-pref-sub">Top drawer or side rail</span>
+                      </div>
+                      <button
+                        type="button"
+                        id="btn-dock-mode-toggle"
+                        className="table-pref-toggle"
+                        onClick={() => setDockMode((m) => (m === 'top' ? 'right' : 'top'))}
+                      >
+                        {dockMode === 'top' ? <PanelTop size={13} /> : <PanelRight size={13} />}
+                        <span>{dockMode === 'top' ? 'Top' : 'Side'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {puzzleState.settings.rotationEnabled && (
+                    <div className="table-pref-shortcut-note">
+                      Tap a piece or press <kbd>R</kbd> to rotate 90°.
+                    </div>
+                  )}
+                </div>,
+                document.body
+              )}
           </div>
         </div>
 
