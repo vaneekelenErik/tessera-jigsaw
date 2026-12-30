@@ -663,7 +663,8 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       syncBoardSprites();
 
       // Hit-test topmost board piece at world coordinate (looseLayer checked before clusterLayer!)
-      const hitTestPiece = (wx: number, wy: number): PieceState | null => {
+      // On touchscreens, checks exact piece bounds first, then falls back to a 28px screen-space fingertip slop.
+      const hitTestPiece = (wx: number, wy: number, isTouch = false): PieceState | null => {
         const hitW = baked.pieceWidth * 0.62;
         const hitH = baked.pieceHeight * 0.62;
         const groupSizes = computeGroupSizes();
@@ -689,7 +690,33 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             }
           }
         }
-        return best;
+        if (best || !isTouch) return best;
+
+        // Touch fingertip slop fallback (28px CSS radius) for small pieces when zoomed out on mobile
+        const touchRadiusWorld = 28 / Math.max(0.1, camera.scale);
+        const slopW = Math.max(hitW, touchRadiusWorld);
+        const slopH = Math.max(hitH, touchRadiusWorld);
+        let nearest: PieceState | null = null;
+        let nearestScore = Infinity;
+
+        for (const p of piecesRef.current) {
+          if (p.location !== 'board') continue;
+          const dx = wx - p.x;
+          const dy = wy - p.y;
+          const invRot = ((360 - p.rotation) % 360) as RotationAngle;
+          const local = rotateVec(dx, dy, invRot);
+          if (Math.abs(local.x) <= slopW && Math.abs(local.y) <= slopH) {
+            const distSq = dx * dx + dy * dy;
+            // Slightly prefer loose single pieces over snapped clusters on tie
+            const isSingle = (groupSizes.get(p.groupId) ?? 1) === 1;
+            const score = isSingle ? distSq * 0.85 : distSq;
+            if (score < nearestScore) {
+              nearestScore = score;
+              nearest = p;
+            }
+          }
+        }
+        return nearest;
       };
 
       // Seam shimmer FX list
@@ -800,7 +827,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       };
 
       // Check snap & merge after drop or tap-place
-      const settleAndSnapGroup = (groupId: number): boolean => {
+      const settleAndSnapGroup = (groupId: number, silentIfNoMatch = false): boolean => {
         const match = findClusterSnapMatch({
           pieces: piecesRef.current,
           rows: settingsRef.current.rows,
@@ -867,7 +894,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           return true;
         } else {
           // No red error flash — peaceful neutral settle on table
-          audioEngine.playPlaceOnTable();
+          if (!silentIfNoMatch) {
+            audioEngine.playPlaceOnTable();
+          }
           const groupSizes = computeGroupSizes();
           const isCluster = (groupSizes.get(groupId) ?? 1) > 1;
           const newZ = isCluster ? nextClusterZ++ : nextLooseZ++;
@@ -1179,7 +1208,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         }
 
         const w = screenToWorld(e.clientX, e.clientY);
-        const hit = !completedRef.current ? hitTestPiece(w.x, w.y) : null;
+        const hit = !completedRef.current
+          ? hitTestPiece(w.x, w.y, e.pointerType === 'touch')
+          : null;
 
         if (hit) {
           const groupSizes = computeGroupSizes();
@@ -1231,7 +1262,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             e.clientX - dragState.secondFinger.startX,
             e.clientY - dragState.secondFinger.startY
           );
-          if (distMoved > 12) {
+          if (distMoved > 18) {
             cancelActiveDragPeacefully();
             startPinchFromPointers();
           }
@@ -1265,7 +1296,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             e.clientY - dragState.startClientY
           );
 
-          if (!dragState.hasMoved && moveDist > 6) {
+          // Touch fingers naturally roll 7–13px during a tap; require 14px before activating drag
+          const dragThreshold = dragState.pointerType === 'touch' ? 14 : 6;
+          if (!dragState.hasMoved && moveDist > dragThreshold) {
             dragState.hasMoved = true;
             canvas.style.cursor = 'grabbing';
 
@@ -1340,17 +1373,20 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       };
 
       const handlePointerUpOrCancel = (e: PointerEvent) => {
+        const isCancelled = e.type === 'pointercancel';
         pointers.delete(e.pointerId);
 
         // 2nd finger quick tap during touch-drag => rotate piece 90° clockwise!
         if (dragState?.secondFinger && dragState.secondFinger.pointerId === e.pointerId) {
           const sf = dragState.secondFinger;
           dragState.secondFinger = undefined;
-          const elapsed = performance.now() - sf.startTime;
-          const dist = Math.hypot(e.clientX - sf.startX, e.clientY - sf.startY);
-          if (elapsed < 260 && dist <= 12) {
-            const p = piecesRef.current[dragState.pieceId];
-            if (p) rotateGroup(dragState.groupId, p.x, p.y, true);
+          if (!isCancelled) {
+            const elapsed = performance.now() - sf.startTime;
+            const dist = Math.hypot(e.clientX - sf.startX, e.clientY - sf.startY);
+            if (elapsed < 350 && dist <= 18) {
+              const p = piecesRef.current[dragState.pieceId];
+              if (p) rotateGroup(dragState.groupId, p.x, p.y, true);
+            }
           }
           return;
         }
@@ -1369,6 +1405,18 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           canvas.style.cursor = 'default';
           clearTrayHover();
 
+          if (isCancelled) {
+            syncBoardSprites(null);
+            callbacksRef.current.onPiecesMutated(
+              piecesRef.current.map((p) => ({ ...p })),
+              false
+            );
+            if (active.fromExternalTray) {
+              callbacksRef.current.onExternalDragEnded?.();
+            }
+            return;
+          }
+
           if (!active.hasMoved) {
             // Quick tap/click on a board piece rotates it 90° CW!
             const p = piecesRef.current[active.pieceId];
@@ -1376,7 +1424,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               rotateGroup(active.groupId, p.x, p.y, true);
               syncBoardSprites(null);
               // Check if rotating in place created a snap match!
-              settleAndSnapGroup(active.groupId);
+              settleAndSnapGroup(active.groupId, true);
             } else {
               syncBoardSprites(null);
             }
