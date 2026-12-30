@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type {
   BakedPuzzleAtlasResult,
@@ -21,8 +21,21 @@ import {
   saveCloudPuzzleStateImmediate,
   subscribeUserPuzzles,
 } from './storage/cloudPuzzles';
-import { StudioView, type AuthAlertState, type NewPuzzleLaunchConfig } from './components/StudioView';
+import {
+  AuthScreen,
+  type AuthAlertState,
+  type AuthScreenMode,
+} from './components/AuthScreen';
+import { StudioView, type NewPuzzleLaunchConfig } from './components/StudioView';
 import { PuzzleWorkspace } from './components/PuzzleWorkspace';
+
+interface UnsavedPuzzleMeta {
+  imageBlob: Blob;
+  thumbnailBlob: Blob;
+  sampleUrl?: string;
+  width: number;
+  height: number;
+}
 
 interface ActiveSession {
   id: string;
@@ -30,6 +43,8 @@ interface ActiveSession {
   imageUrl: string;
   baked: BakedPuzzleAtlasResult;
   initialState: PuzzleState;
+  isSavedToCloud: boolean;
+  unsavedMeta?: UnsavedPuzzleMeta;
 }
 
 export function App() {
@@ -38,10 +53,17 @@ export function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authAlert, setAuthAlert] = useState<AuthAlertState | null>(null);
 
+  // Dedicated Sign Up / Log In screen state
+  const [authScreenOpen, setAuthScreenOpen] = useState(false);
+  const [authScreenMode, setAuthScreenMode] = useState<AuthScreenMode>('signup');
+
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [library, setLibrary] = useState<PuzzleLibraryEntry[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [progressInfo, setProgressInfo] = useState<{ percent: number; message: string } | null>(null);
+
+  const latestStateRef = useRef<PuzzleState | null>(null);
+  const syncingUnsavedIdRef = useRef<string | null>(null);
 
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
@@ -74,6 +96,7 @@ export function App() {
       }
 
       setAuthAlert(null);
+      setAuthScreenOpen(false);
       unsubPuzzles = subscribeUserPuzzles(
         nextUser.uid,
         (entries) => {
@@ -95,19 +118,74 @@ export function App() {
     };
   }, []);
 
-  const handleSignIn = useCallback(async (): Promise<User | null> => {
+  // When a player signs up or logs in while playing an unsaved puzzle, immediately
+  // save their active board (with current piece positions, trays, and timer) to Firestore!
+  useEffect(() => {
+    if (!user || !session || session.isSavedToCloud || !session.unsavedMeta) return;
+    if (syncingUnsavedIdRef.current === session.id) return;
+
+    syncingUnsavedIdRef.current = session.id;
+    const meta = session.unsavedMeta;
+    const currentState =
+      latestStateRef.current?.id === session.id
+        ? latestStateRef.current
+        : session.initialState;
+
+    void createCloudPuzzle({
+      uid: user.uid,
+      id: session.id,
+      title: session.title,
+      imageBlob: meta.imageBlob,
+      thumbnailBlob: meta.thumbnailBlob,
+      sampleUrl: meta.sampleUrl,
+      width: meta.width,
+      height: meta.height,
+      initialState: currentState,
+    })
+      .then(() => {
+        setSession((prev) => {
+          if (!prev || prev.id !== session.id) return prev;
+          return {
+            ...prev,
+            isSavedToCloud: true,
+            unsavedMeta: undefined,
+          };
+        });
+      })
+      .catch(() => {
+        setAuthAlert({
+          message: 'Signed in, but could not save your active puzzle yet. Please try again.',
+          needsStandaloneBrowser: false,
+          standaloneUrl: getStandaloneBrowserUrl(),
+        });
+      })
+      .finally(() => {
+        if (syncingUnsavedIdRef.current === session.id) {
+          syncingUnsavedIdRef.current = null;
+        }
+      });
+  }, [user, session]);
+
+  const handleOpenAuthScreen = useCallback((mode: AuthScreenMode) => {
+    setAuthAlert(null);
+    setAuthScreenMode(mode);
+    setAuthScreenOpen(true);
+  }, []);
+
+  const handleContinueWithGoogle = useCallback(async () => {
     setAuthBusy(true);
     setAuthAlert(null);
     try {
       const outcome = await signInWithGoogle();
-      if (!outcome.user && outcome.errorMessage) {
+      if (outcome.user) {
+        setAuthScreenOpen(false);
+      } else if (outcome.errorMessage) {
         setAuthAlert({
           message: outcome.errorMessage,
           needsStandaloneBrowser: outcome.needsStandaloneBrowser,
           standaloneUrl: outcome.standaloneUrl,
         });
       }
-      return outcome.user;
     } finally {
       setAuthBusy(false);
     }
@@ -121,19 +199,13 @@ export function App() {
         disposeSessionResources(prev);
         return null;
       });
+      latestStateRef.current = null;
     } finally {
       setAuthBusy(false);
     }
   }, [disposeSessionResources]);
 
   const handleStartNewPuzzle = async (config: NewPuzzleLaunchConfig) => {
-    // Deferred Sign-In on Save: let visitors configure freely, then sign in with Google on first save
-    let activeUser = auth.currentUser;
-    if (!activeUser) {
-      activeUser = await handleSignIn();
-      if (!activeUser) return;
-    }
-
     setIsBusy(true);
     setAuthAlert(null);
     setProgressInfo({ percent: 4, message: 'Preparing your puzzle…' });
@@ -165,22 +237,29 @@ export function App() {
       });
 
       const initialState = createInitialPuzzleState({ id, settings, baked });
+      const activeUser = auth.currentUser;
+      let savedToCloud = false;
 
-      setProgressInfo({ percent: 94, message: 'Saving to your puzzle library…' });
-
-      await createCloudPuzzle({
-        uid: activeUser.uid,
-        id,
-        title: config.title,
-        imageBlob: config.imageBlob,
-        thumbnailBlob: config.thumbnailBlob,
-        sampleUrl: config.sampleUrl,
-        width: config.width,
-        height: config.height,
-        initialState,
-      });
+      // Signed-in players save immediately to Firestore; signed-out players jump straight
+      // into the puzzle and are gently invited to sign up / log in after starting!
+      if (activeUser) {
+        setProgressInfo({ percent: 94, message: 'Saving to your puzzle library…' });
+        await createCloudPuzzle({
+          uid: activeUser.uid,
+          id,
+          title: config.title,
+          imageBlob: config.imageBlob,
+          thumbnailBlob: config.thumbnailBlob,
+          sampleUrl: config.sampleUrl,
+          width: config.width,
+          height: config.height,
+          initialState,
+        });
+        savedToCloud = true;
+      }
 
       const imageUrl = URL.createObjectURL(config.imageBlob);
+      latestStateRef.current = initialState;
 
       setSession((prev) => {
         disposeSessionResources(prev);
@@ -190,6 +269,16 @@ export function App() {
           imageUrl,
           baked,
           initialState,
+          isSavedToCloud: savedToCloud,
+          unsavedMeta: savedToCloud
+            ? undefined
+            : {
+                imageBlob: config.imageBlob,
+                thumbnailBlob: config.thumbnailBlob,
+                sampleUrl: config.sampleUrl,
+                width: config.width,
+                height: config.height,
+              },
         };
       });
     } catch (err) {
@@ -197,7 +286,7 @@ export function App() {
         message:
           err instanceof Error && !err.message.startsWith('{')
             ? err.message
-            : 'Could not save your puzzle to your account. Please try again.',
+            : 'Could not start or save your puzzle. Please try again.',
         needsStandaloneBrowser: false,
         standaloneUrl: getStandaloneBrowserUrl(),
       });
@@ -209,8 +298,8 @@ export function App() {
 
   const handleResumePuzzle = async (puzzleId: string) => {
     if (!auth.currentUser) {
-      const signedIn = await handleSignIn();
-      if (!signedIn) return;
+      handleOpenAuthScreen('login');
+      return;
     }
 
     setIsBusy(true);
@@ -228,18 +317,22 @@ export function App() {
         return;
       }
 
-      // Deterministically reconstruct the exact same Bézier sprites & OKLab features from stored seed
       const baked = await slicePuzzleInWorker({
         imageBlob: loaded.imageBlob,
         rows: loaded.state.settings.rows,
         cols: loaded.state.settings.cols,
         seed: loaded.state.settings.seed,
-        runAutoSort: false, // Trays & piece assignments are already persisted in loaded.state
+        runAutoSort: false,
         edgeDetection: loaded.state.settings.edgeDetection,
         onProgress: ({ percent, message }) => setProgressInfo({ percent, message }),
       });
 
       const imageUrl = URL.createObjectURL(loaded.imageBlob);
+      const resumedState: PuzzleState = {
+        ...loaded.state,
+        hasPlayedIntro: true,
+      };
+      latestStateRef.current = resumedState;
 
       setSession((prev) => {
         disposeSessionResources(prev);
@@ -248,10 +341,8 @@ export function App() {
           title: loaded.title || 'Saved Puzzle',
           imageUrl,
           baked,
-          initialState: {
-            ...loaded.state,
-            hasPlayedIntro: true,
-          },
+          initialState: resumedState,
+          isSavedToCloud: true,
         };
       });
     } catch (err) {
@@ -270,20 +361,32 @@ export function App() {
   };
 
   const handleReplayPuzzle = async () => {
-    if (!session || !auth.currentUser) return;
-    const currentId = session.id;
+    if (!session) return;
 
     setIsBusy(true);
     setProgressInfo({ percent: 10, message: 'Shuffling pieces for replay…' });
     try {
-      const loaded = await loadCloudPuzzle(currentId);
-      if (!loaded) return;
+      let imageBlob: Blob;
+      let baseSettings = session.initialState.settings;
+      let title = session.title;
+
+      if (session.isSavedToCloud && auth.currentUser) {
+        const loaded = await loadCloudPuzzle(session.id);
+        if (!loaded) return;
+        imageBlob = loaded.imageBlob;
+        baseSettings = loaded.state.settings;
+        title = loaded.title;
+      } else if (session.unsavedMeta) {
+        imageBlob = session.unsavedMeta.imageBlob;
+      } else {
+        return;
+      }
 
       const freshSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-      const nextSettings: PuzzleSettings = { ...loaded.state.settings, seed: freshSeed };
+      const nextSettings: PuzzleSettings = { ...baseSettings, seed: freshSeed };
 
       const baked = await slicePuzzleInWorker({
-        imageBlob: loaded.imageBlob,
+        imageBlob,
         rows: nextSettings.rows,
         cols: nextSettings.cols,
         seed: freshSeed,
@@ -293,22 +396,28 @@ export function App() {
       });
 
       const freshState = createInitialPuzzleState({
-        id: loaded.state.id,
+        id: session.id,
         settings: nextSettings,
         baked,
       });
 
-      await saveCloudPuzzleStateImmediate(freshState);
-      const imageUrl = URL.createObjectURL(loaded.imageBlob);
+      if (session.isSavedToCloud && auth.currentUser) {
+        await saveCloudPuzzleStateImmediate(freshState);
+      }
+
+      const imageUrl = URL.createObjectURL(imageBlob);
+      latestStateRef.current = freshState;
 
       setSession((prev) => {
         disposeSessionResources(prev);
         return {
-          id: loaded.state.id,
-          title: loaded.title,
+          id: session.id,
+          title,
           imageUrl,
           baked,
           initialState: freshState,
+          isSavedToCloud: session.isSavedToCloud,
+          unsavedMeta: session.unsavedMeta,
         };
       });
     } finally {
@@ -322,6 +431,7 @@ export function App() {
       disposeSessionResources(prev);
       return null;
     });
+    latestStateRef.current = null;
   };
 
   const handleDeletePuzzle = async (puzzleId: string) => {
@@ -337,36 +447,62 @@ export function App() {
     }
   };
 
-  if (session) {
-    return (
-      <PuzzleWorkspace
-        key={`${session.id}-${session.initialState.settings.seed}`}
-        title={session.title}
-        imageUrl={session.imageUrl}
-        baked={session.baked}
-        initialState={session.initialState}
-        onExitToLibrary={handleExitToLibrary}
-        onReplayPuzzle={() => void handleReplayPuzzle()}
-      />
-    );
-  }
+  const hasUnsavedPuzzle = Boolean(session && !session.isSavedToCloud);
 
   return (
-    <StudioView
-      user={user}
-      authReady={authReady}
-      authBusy={authBusy}
-      authAlert={authAlert}
-      library={library}
-      isBusy={isBusy}
-      progressInfo={progressInfo}
-      onSignIn={() => void handleSignIn()}
-      onSignOut={() => void handleSignOut()}
-      onDismissAuthAlert={() => setAuthAlert(null)}
-      onStartNewPuzzle={(cfg) => void handleStartNewPuzzle(cfg)}
-      onResumePuzzle={(id) => void handleResumePuzzle(id)}
-      onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
-    />
+    <>
+      {session ? (
+        <PuzzleWorkspace
+          key={`${session.id}-${session.initialState.settings.seed}`}
+          title={session.title}
+          imageUrl={session.imageUrl}
+          baked={session.baked}
+          initialState={session.initialState}
+          user={user}
+          authBusy={authBusy}
+          savedCount={library.length}
+          isSavedToCloud={session.isSavedToCloud}
+          onStateChange={(next) => {
+            latestStateRef.current = next;
+          }}
+          onOpenAuth={handleOpenAuthScreen}
+          onSignOut={() => void handleSignOut()}
+          onExitToLibrary={handleExitToLibrary}
+          onReplayPuzzle={() => void handleReplayPuzzle()}
+        />
+      ) : (
+        <StudioView
+          user={user}
+          authReady={authReady}
+          authBusy={authBusy}
+          authAlert={!authScreenOpen ? authAlert : null}
+          library={library}
+          isBusy={isBusy}
+          progressInfo={progressInfo}
+          onOpenAuth={handleOpenAuthScreen}
+          onSignOut={() => void handleSignOut()}
+          onDismissAuthAlert={() => setAuthAlert(null)}
+          onStartNewPuzzle={(cfg) => void handleStartNewPuzzle(cfg)}
+          onResumePuzzle={(id) => void handleResumePuzzle(id)}
+          onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
+        />
+      )}
+
+      <AuthScreen
+        isOpen={authScreenOpen}
+        mode={authScreenMode}
+        authBusy={authBusy}
+        authAlert={authAlert}
+        hasUnsavedPuzzle={hasUnsavedPuzzle}
+        onChangeMode={(nextMode) => {
+          setAuthAlert(null);
+          setAuthScreenMode(nextMode);
+        }}
+        onContinueWithGoogle={() => void handleContinueWithGoogle()}
+        onClose={() => setAuthScreenOpen(false)}
+        onDismissAlert={() => setAuthAlert(null)}
+      />
+    </>
   );
 }
 

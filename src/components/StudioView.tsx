@@ -13,13 +13,13 @@ import {
   ImagePlus,
   Layers,
   LogIn,
-  LogOut,
   Play,
   RotateCw,
   Sliders,
   Sparkles,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import type {
@@ -40,6 +40,8 @@ import {
   type IngestedImage,
 } from '../engine/imageIngestion';
 import { formatDuration } from './CompletionModal';
+import type { AuthAlertState, AuthScreenMode } from './AuthScreen';
+import { ProfileMenu } from './ProfileMenu';
 
 const PIECE_PRESETS = [50, 100, 200, 400, 600, 800];
 
@@ -61,12 +63,6 @@ function computeCropForAspect(srcW: number, srcH: number, preset: CropPreset): C
     const h = srcRatio / targetRatio;
     return { x: 0, y: (1 - h) / 2, w: 1, h };
   }
-}
-
-export interface AuthAlertState {
-  message: string;
-  needsStandaloneBrowser: boolean;
-  standaloneUrl: string;
 }
 
 export interface NewPuzzleLaunchConfig {
@@ -94,7 +90,7 @@ interface StudioViewProps {
   library: PuzzleLibraryEntry[];
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
-  onSignIn: () => void;
+  onOpenAuth: (mode: AuthScreenMode) => void;
   onSignOut: () => void;
   onDismissAuthAlert: () => void;
   onStartNewPuzzle: (config: NewPuzzleLaunchConfig) => void;
@@ -110,7 +106,7 @@ export function StudioView({
   library,
   isBusy,
   progressInfo,
-  onSignIn,
+  onOpenAuth,
   onSignOut,
   onDismissAuthAlert,
   onStartNewPuzzle,
@@ -289,9 +285,6 @@ export function StudioView({
   const matSummaryLabel =
     matTheme === 'dark' ? 'Dark mat' : matTheme === 'mid' ? 'Neutral mat' : 'Light mat';
 
-  const accountDisplayName =
-    user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || 'Account';
-
   return (
     <div className="studio-page">
       {/* Top Editorial Header */}
@@ -330,47 +323,15 @@ export function StudioView({
           </nav>
 
           {authReady && (
-            <div className="studio-account-box">
-              {user ? (
-                <div className="account-pill">
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={accountDisplayName}
-                      className="account-avatar"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <span className="account-avatar-fallback" aria-hidden="true">
-                      {accountDisplayName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="account-name">{accountDisplayName}</span>
-                  <button
-                    type="button"
-                    id="btn-sign-out"
-                    className="account-signout-btn"
-                    onClick={onSignOut}
-                    disabled={authBusy}
-                    title="Sign out"
-                    aria-label="Sign out"
-                  >
-                    <LogOut size={14} />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  id="btn-google-signin"
-                  className="btn-google-signin"
-                  onClick={onSignIn}
-                  disabled={authBusy}
-                >
-                  <LogIn size={15} />
-                  <span>{authBusy ? 'Signing in…' : 'Sign in with Google'}</span>
-                </button>
-              )}
-            </div>
+            <ProfileMenu
+              user={user}
+              authBusy={authBusy}
+              savedCount={library.length}
+              variant="studio"
+              onOpenAuth={onOpenAuth}
+              onSignOut={onSignOut}
+              onOpenLibrary={user ? () => setActiveTab('library') : undefined}
+            />
           )}
         </div>
       </header>
@@ -819,16 +780,28 @@ export function StudioView({
                 <FolderOpen size={30} />
                 <h3>Sign in to view your saved puzzles</h3>
                 <p>Your puzzle progress, custom trays, and uploaded photos stay synced to your account.</p>
-                <button
-                  type="button"
-                  id="btn-library-google-signin"
-                  className="btn-primary-warm"
-                  onClick={onSignIn}
-                  disabled={authBusy}
-                >
-                  <LogIn size={16} />
-                  <span>{authBusy ? 'Signing in…' : 'Sign in with Google'}</span>
-                </button>
+                <div className="library-auth-actions">
+                  <button
+                    type="button"
+                    id="btn-library-signup"
+                    className="btn-primary-warm"
+                    onClick={() => onOpenAuth('signup')}
+                    disabled={authBusy}
+                  >
+                    <UserPlus size={16} />
+                    <span>Sign Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-library-login"
+                    className="btn-secondary-warm"
+                    onClick={() => onOpenAuth('login')}
+                    disabled={authBusy}
+                  >
+                    <LogIn size={16} />
+                    <span>Log In</span>
+                  </button>
+                </div>
               </div>
             ) : library.length === 0 ? (
               <div className="library-empty">

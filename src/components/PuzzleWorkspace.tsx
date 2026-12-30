@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
   Hand,
@@ -38,12 +39,21 @@ import { TranslucentTray } from './TranslucentTray';
 import { FloatingPieceGhost } from './FloatingPieceGhost';
 import { ReferencePeek } from './ReferencePeek';
 import { CompletionModal, formatDuration } from './CompletionModal';
+import type { AuthScreenMode } from './AuthScreen';
+import { ProfileMenu } from './ProfileMenu';
 
 interface PuzzleWorkspaceProps {
   title: string;
   imageUrl: string;
   baked: BakedPuzzleAtlasResult;
   initialState: PuzzleState;
+  user: User | null;
+  authBusy: boolean;
+  savedCount: number;
+  isSavedToCloud: boolean;
+  onStateChange?: (state: PuzzleState) => void;
+  onOpenAuth: (mode: AuthScreenMode) => void;
+  onSignOut: () => void;
   onExitToLibrary: () => void;
   onReplayPuzzle: () => void;
 }
@@ -53,6 +63,13 @@ export function PuzzleWorkspace({
   imageUrl,
   baked,
   initialState,
+  user,
+  authBusy,
+  savedCount,
+  isSavedToCloud,
+  onStateChange,
+  onOpenAuth,
+  onSignOut,
   onExitToLibrary,
   onReplayPuzzle,
 }: PuzzleWorkspaceProps) {
@@ -67,6 +84,7 @@ export function PuzzleWorkspace({
   const [tableSettingsOpen, setTableSettingsOpen] = useState(false);
   const [externalDropSignal, setExternalDropSignal] = useState(0);
   const [syncStatus, setSyncStatus] = useState<'saving' | 'saved' | 'error'>('saved');
+  const [showSaveNudge, setShowSaveNudge] = useState(false);
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -77,6 +95,13 @@ export function PuzzleWorkspace({
   const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<PuzzleState>(puzzleState);
   stateRef.current = puzzleState;
+
+  const isSavedRef = useRef(isSavedToCloud);
+  const prevSavedRef = useRef(isSavedToCloud);
+  isSavedRef.current = isSavedToCloud;
+
+  const onStateChangeRef = useRef(onStateChange);
+  onStateChangeRef.current = onStateChange;
 
   const saverRef = useRef(createDebouncedCloudStateSaver(700, setSyncStatus));
   const toastTimerRef = useRef<number | null>(null);
@@ -114,6 +139,27 @@ export function PuzzleWorkspace({
     }, options?.durationMs ?? (canUndo ? 6500 : 2400));
   }, []);
 
+  // Show gentle top-right Save Progress nudge AFTER a puzzle has started (only when signed out)
+  useEffect(() => {
+    if (user || isSavedToCloud) {
+      setShowSaveNudge(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowSaveNudge(true);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [user, isSavedToCloud]);
+
+  // Confirm with a calm toast when a guest puzzle finishes syncing after signing in
+  useEffect(() => {
+    if (!prevSavedRef.current && isSavedToCloud) {
+      setSyncStatus('saved');
+      showToast('Puzzle saved to your account');
+    }
+    prevSavedRef.current = isSavedToCloud;
+  }, [isSavedToCloud, showToast]);
+
   // Track viewport width to enable side-docking on tablet/desktop landscape (>= 860px)
   useEffect(() => {
     const onResize = () => {
@@ -127,15 +173,16 @@ export function PuzzleWorkspace({
 
   const canSideDock = viewportWidth >= 860;
 
-  // Persist every state change debounced <= 350ms, and flush on unmount/pagehide.
-  // When `syncBoard` is true, also pushes updated piece tray assignments to PixiBoard's live ref
-  // so subsequent board drags never overwrite tray-side edits.
+  // Persist every state change debounced when signed in & synced, and keep App's live snapshot current.
   const commitState = useCallback(
     (updater: (prev: PuzzleState) => PuzzleState, syncBoard = false) => {
       setPuzzleState((prev) => {
         const next = updater(prev);
         stateRef.current = next;
-        saverRef.current.schedule(next);
+        onStateChangeRef.current?.(next);
+        if (isSavedRef.current) {
+          saverRef.current.schedule(next);
+        }
         if (syncBoard) {
           boardRef.current?.syncFromExternalState(next.pieces);
         }
@@ -147,7 +194,9 @@ export function PuzzleWorkspace({
 
   useEffect(() => {
     const flushNow = () => {
-      void saverRef.current.flush();
+      if (isSavedRef.current) {
+        void saverRef.current.flush();
+      }
     };
     window.addEventListener('pagehide', flushNow);
     return () => {
@@ -640,7 +689,7 @@ export function PuzzleWorkspace({
       />
 
       {/* Modular Frosted-Glass Pull-Down / Side-Dockable Trays */}
-      {!puzzleState.completed && (
+      {!puzzleState.completed ? (
         <TranslucentTray
           baked={baked}
           trays={puzzleState.trays}
@@ -654,6 +703,20 @@ export function PuzzleWorkspace({
           dragHoverZone={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.zone : null}
           looseBoardCount={looseBoardCount}
           externalDropSignal={externalDropSignal}
+          trailingBarAction={
+            <ProfileMenu
+              user={user}
+              authBusy={authBusy}
+              savedCount={savedCount}
+              variant="workspace"
+              hasUnsavedPuzzle={!isSavedToCloud}
+              showSaveNudge={showSaveNudge}
+              onDismissSaveNudge={() => setShowSaveNudge(false)}
+              onOpenAuth={onOpenAuth}
+              onSignOut={onSignOut}
+              onOpenLibrary={user ? handleBack : undefined}
+            />
+          }
           onSelectTapPiece={setSelectedTapPieceId}
           onDragOutPiece={handleDragOutPiece}
           onMovePieceToTray={handleMovePieceToTray}
@@ -665,6 +728,21 @@ export function PuzzleWorkspace({
           onExtractRemainingEdges={handleExtractRemainingEdges}
           onReturnLooseToTrays={handleReturnLooseToTrays}
         />
+      ) : (
+        <div className="workspace-floating-profile">
+          <ProfileMenu
+            user={user}
+            authBusy={authBusy}
+            savedCount={savedCount}
+            variant="workspace"
+            hasUnsavedPuzzle={!isSavedToCloud}
+            showSaveNudge={showSaveNudge}
+            onDismissSaveNudge={() => setShowSaveNudge(false)}
+            onOpenAuth={onOpenAuth}
+            onSignOut={onSignOut}
+            onOpenLibrary={user ? handleBack : undefined}
+          />
+        </div>
       )}
 
       {/* Floating Piece Ghost when dragging a board piece over the frosted-glass tray */}
@@ -728,8 +806,8 @@ export function PuzzleWorkspace({
             id="btn-back-to-studio"
             className="hud-icon-btn"
             onClick={handleBack}
-            title="Back to My Puzzles"
-            aria-label="Back to My Puzzles"
+            title="Back to Studio"
+            aria-label="Back to Studio"
           >
             <ArrowLeft size={17} />
           </button>
@@ -740,21 +818,34 @@ export function PuzzleWorkspace({
               <span className="hud-sep">·</span>
               <span className="mono-num">{formatDuration(puzzleState.elapsedSeconds)}</span>
               <span className="hud-sep">·</span>
-              <span
-                className={`hud-sync-pill is-${syncStatus}`}
-                title={
-                  syncStatus === 'saving'
-                    ? 'Saving progress…'
-                    : syncStatus === 'error'
-                      ? 'Could not sync latest move — will retry on next move'
-                      : 'Progress saved to your account'
-                }
-              >
-                <span className="hud-sync-dot" aria-hidden="true" />
-                <span className="hide-xs">
-                  {syncStatus === 'saving' ? 'Saving' : syncStatus === 'error' ? 'Paused' : 'Saved'}
+              {isSavedToCloud ? (
+                <span
+                  className={`hud-sync-pill is-${syncStatus}`}
+                  title={
+                    syncStatus === 'saving'
+                      ? 'Saving progress…'
+                      : syncStatus === 'error'
+                        ? 'Could not sync latest move — will retry on next move'
+                        : 'Progress saved to your account'
+                  }
+                >
+                  <span className="hud-sync-dot" aria-hidden="true" />
+                  <span className="hide-xs">
+                    {syncStatus === 'saving' ? 'Saving' : syncStatus === 'error' ? 'Paused' : 'Saved'}
+                  </span>
                 </span>
-              </span>
+              ) : (
+                <button
+                  type="button"
+                  id="btn-hud-save-progress"
+                  className="hud-unsaved-btn"
+                  onClick={() => onOpenAuth('signup')}
+                  title="Sign up or log in to save this puzzle"
+                >
+                  <span className="hud-sync-dot is-unsaved" aria-hidden="true" />
+                  <span>Save</span>
+                </button>
+              )}
             </span>
           </div>
         </div>

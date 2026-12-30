@@ -50,6 +50,7 @@ interface TranslucentTrayProps {
   dragHoverZone: 'tab' | 'body' | null;
   looseBoardCount: number;
   externalDropSignal: number;
+  trailingBarAction?: React.ReactNode;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
     pieceId: number,
@@ -160,6 +161,7 @@ export function TranslucentTray({
   dragHoverZone,
   looseBoardCount,
   externalDropSignal,
+  trailingBarAction,
   onSelectTapPiece,
   onDragOutPiece,
   onMovePieceToTray,
@@ -848,6 +850,7 @@ export function TranslucentTray({
           >
             {isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
           </button>
+          {trailingBarAction}
         </div>
       </div>
 
