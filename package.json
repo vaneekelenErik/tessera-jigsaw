@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "start": "node server.js",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "heic2any": "^0.0.4",
     "idb": "^8.0.4",
     "lucide-react": "^1.97.0",

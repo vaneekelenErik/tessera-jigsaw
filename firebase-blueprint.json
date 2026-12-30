@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "SavedPuzzle": {
+      "title": "Saved Puzzle",
+      "description": "A user's jigsaw puzzle metadata, settings, custom trays, and serialized piece positions synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the puzzle owner",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "User-editable puzzle title",
+          "maxLength": 80
+        },
+        "imageWidth": {
+          "type": "integer",
+          "description": "Puzzle image width in pixels"
+        },
+        "imageHeight": {
+          "type": "integer",
+          "description": "Puzzle image height in pixels"
+        },
+        "photoStorageKind": {
+          "type": "string",
+          "description": "Storage provider backing the puzzle photo ('sample', 'firestore_photo', or 'r2_url')",
+          "pattern": "^(sample|firestore_photo|r2_url)$"
+        },
+        "photoSource": {
+          "type": "string",
+          "description": "Sample path, Firestore photo document ID, or external R2 object key/URL",
+          "maxLength": 2048
+        },
+        "thumbnailDataUrl": {
+          "type": "string",
+          "description": "Compact preview thumbnail data URL for the My Puzzles library",
+          "maxLength": 150000
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the puzzle was created"
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the puzzle was last saved"
+        },
+        "elapsedSeconds": {
+          "type": "integer",
+          "description": "Active play duration in seconds"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether all puzzle pieces are joined"
+        },
+        "hasPlayedIntro": {
+          "type": "boolean",
+          "description": "Whether the opening scatter/intro animation has already played"
+        },
+        "totalPieces": {
+          "type": "integer",
+          "description": "Total number of pieces in the puzzle"
+        },
+        "placedConnections": {
+          "type": "integer",
+          "description": "Count of pieces currently placed on the board"
+        },
+        "progressPercent": {
+          "type": "integer",
+          "description": "Completion percentage from 0 to 100"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Grid dimensions, rotation, sorting mode, edge detection, seed, and mat theme"
+        },
+        "trays": {
+          "type": "array",
+          "description": "System and user-created sorting trays"
+        },
+        "piecesJson": {
+          "type": "string",
+          "description": "Compact JSON array of PieceState entries for all puzzle pieces",
+          "maxLength": 300000
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "imageWidth",
+        "imageHeight",
+        "photoStorageKind",
+        "photoSource",
+        "createdAt",
+        "updatedAt",
+        "elapsedSeconds",
+        "completed",
+        "totalPieces",
+        "placedConnections",
+        "progressPercent",
+        "settings",
+        "trays",
+        "piecesJson"
+      ]
+    },
+    "PuzzlePhoto": {
+      "title": "Puzzle Photo",
+      "description": "Write-once compressed puzzle photo stored for user-uploaded puzzles so they sync across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the photo owner",
+          "maxLength": 128
+        },
+        "puzzleId": {
+          "type": "string",
+          "description": "Matching SavedPuzzle document ID",
+          "maxLength": 80
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Image MIME type",
+          "pattern": "^image/(webp|jpeg|png)$"
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "Compressed image data URL sized under Firestore document limits",
+          "maxLength": 920000
+        },
+        "width": {
+          "type": "integer",
+          "description": "Compressed photo width in pixels"
+        },
+        "height": {
+          "type": "integer",
+          "description": "Compressed photo height in pixels"
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the photo was saved"
+        }
+      },
+      "required": [
+        "ownerId",
+        "puzzleId",
+        "mimeType",
+        "imageDataUrl",
+        "width",
+        "height",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/puzzles/{puzzleId}": {
+      "schema": "SavedPuzzle",
+      "description": "Per-user saved jigsaw puzzles with trays, settings, and piece positions"
+    },
+    "/puzzlePhotos/{puzzleId}": {
+      "schema": "PuzzlePhoto",
+      "description": "Per-user write-once compressed custom puzzle photos"
+    }
+  }
+}

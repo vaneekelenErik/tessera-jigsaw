@@ -27,7 +27,7 @@ import type {
 import { computeProgressStats } from '../engine/unionFind';
 import { runAdaptiveColorSort } from '../engine/oklab';
 import { audioEngine } from '../engine/audio';
-import { createDebouncedStateSaver } from '../storage/db';
+import { createDebouncedCloudStateSaver } from '../storage/cloudPuzzles';
 import {
   PixiBoard,
   type BoardDragOverTrayInfo,
@@ -66,6 +66,7 @@ export function PuzzleWorkspace({
   const [toastState, setToastState] = useState<{ message: string; canUndo?: boolean } | null>(null);
   const [tableSettingsOpen, setTableSettingsOpen] = useState(false);
   const [externalDropSignal, setExternalDropSignal] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<'saving' | 'saved' | 'error'>('saved');
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -77,7 +78,7 @@ export function PuzzleWorkspace({
   const stateRef = useRef<PuzzleState>(puzzleState);
   stateRef.current = puzzleState;
 
-  const saverRef = useRef(createDebouncedStateSaver(350));
+  const saverRef = useRef(createDebouncedCloudStateSaver(700, setSyncStatus));
   const toastTimerRef = useRef<number | null>(null);
   const undoReturnSnapshotRef = useRef<PieceState[] | null>(null);
 
@@ -738,6 +739,22 @@ export function PuzzleWorkspace({
               <strong className="mono-num">{puzzleState.completed ? 100 : progress.progressPercent}%</strong>
               <span className="hud-sep">·</span>
               <span className="mono-num">{formatDuration(puzzleState.elapsedSeconds)}</span>
+              <span className="hud-sep">·</span>
+              <span
+                className={`hud-sync-pill is-${syncStatus}`}
+                title={
+                  syncStatus === 'saving'
+                    ? 'Saving progress…'
+                    : syncStatus === 'error'
+                      ? 'Could not sync latest move — will retry on next move'
+                      : 'Progress saved to your account'
+                }
+              >
+                <span className="hud-sync-dot" aria-hidden="true" />
+                <span className="hide-xs">
+                  {syncStatus === 'saving' ? 'Saving' : syncStatus === 'error' ? 'Paused' : 'Saved'}
+                </span>
+              </span>
             </span>
           </div>
         </div>

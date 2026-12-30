@@ -1,0 +1,259 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection `puzzles` (ID: puz-{timestamp}-{rand}, 1..80 chars) ->
+//   ownerId: string (required, immutable, == request.auth.uid, 1..128)
+//   title: string (required, immutable, 1..80)
+//   imageWidth: int (required, immutable, 32..8192)
+//   imageHeight: int (required, immutable, 32..8192)
+//   photoStorageKind: string (required, immutable, 'sample'|'firestore_photo'|'r2_url')
+//   photoSource: string (required, immutable, 1..2048)
+//   thumbnailDataUrl: string (optional, immutable, <= 150000)
+//   createdAt: int (required, immutable, > 0)
+//   updatedAt: int (required, >= createdAt)
+//   elapsedSeconds: int (required, 0..315360000)
+//   completed: bool (required)
+//   hasPlayedIntro: bool (optional)
+//   totalPieces: int (required, 1..1200)
+//   placedConnections: int (required, 0..totalPieces)
+//   progressPercent: int (required, 0..100)
+//   settings: map (required, exact 9 keys)
+//   trays: list (required, <= 30 items)
+//   piecesJson: string (required, 2..300000)
+//
+// Collection `puzzlePhotos` (ID: matching puzzleId, 1..80 chars) ->
+//   ownerId: string (required, immutable, == request.auth.uid, 1..128)
+//   puzzleId: string (required, immutable, == document ID, 1..80)
+//   mimeType: string (required, immutable, 'image/webp'|'image/jpeg'|'image/png')
+//   imageDataUrl: string (required, immutable, data:image/*;base64,..., 22..920000)
+//   width: int (required, immutable, 32..4096)
+//   height: int (required, immutable, 32..4096)
+//   createdAt: int (required, immutable, > 0)
+//
+// Access Matrix:
+// Collection `puzzles` ->
+//   get/list: owner only (resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid)
+//   update: owner only -> mutable fields: updatedAt, elapsedSeconds, completed, hasPlayedIntro, totalPieces, placedConnections, progressPercent, settings, trays, piecesJson
+//   delete: owner only (resource.data.ownerId == request.auth.uid)
+//
+// Collection `puzzlePhotos` ->
+//   get/list: owner only (resource.data.ownerId == request.auth.uid)
+//   create: authenticated owner (request.resource.data.ownerId == request.auth.uid && puzzleId == docId)
+//   update: denied (write-once photo asset)
+//   delete: owner only (resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string
+        && url.size() >= 8
+        && url.size() <= 2048
+        && url.matches('^https://.+');
+    }
+
+    function isValidPhotoSource(kind, source) {
+      return source is string
+        && (
+          (kind == 'sample' && source.size() >= 10 && source.size() <= 128 && source[0:9] == '/samples/')
+          || (kind == 'firestore_photo' && source.size() >= 1 && source.size() <= 80)
+          || (kind == 'r2_url' && isValidHttpsUrl(source))
+        );
+    }
+
+    function isValidImageDataUrl(url, maxLen) {
+      return url is string
+        && url.size() >= 22
+        && url.size() <= maxLen
+        && (
+          url[0:22] == 'data:image/webp;base64'
+          || url[0:22] == 'data:image/jpeg;base64'
+          || url[0:21] == 'data:image/png;base64'
+        );
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'targetPieceCount',
+          'rows',
+          'cols',
+          'rotationEnabled',
+          'sortingMode',
+          'edgeDetection',
+          'initialPlacement',
+          'seed',
+          'matTheme'
+        ])
+        && s.keys().hasOnly([
+          'targetPieceCount',
+          'rows',
+          'cols',
+          'rotationEnabled',
+          'sortingMode',
+          'edgeDetection',
+          'initialPlacement',
+          'seed',
+          'matTheme'
+        ])
+        && s.targetPieceCount is int && s.targetPieceCount >= 4 && s.targetPieceCount <= 1200
+        && s.rows is int && s.rows >= 2 && s.rows <= 60
+        && s.cols is int && s.cols >= 2 && s.cols <= 60
+        && s.rotationEnabled is bool
+        && s.sortingMode is string && s.sortingMode in ['auto', 'manual']
+        && s.edgeDetection is string && s.edgeDetection in ['off', 'edges', 'corners_and_edges']
+        && s.initialPlacement is string && s.initialPlacement in ['tray', 'board_perimeter']
+        && s.seed is int && s.seed >= 0
+        && s.matTheme is string && s.matTheme in ['dark', 'mid', 'light'];
+    }
+
+    function isValidPuzzle(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'imageWidth',
+          'imageHeight',
+          'photoStorageKind',
+          'photoSource',
+          'createdAt',
+          'updatedAt',
+          'elapsedSeconds',
+          'completed',
+          'totalPieces',
+          'placedConnections',
+          'progressPercent',
+          'settings',
+          'trays',
+          'piecesJson'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'imageWidth',
+          'imageHeight',
+          'photoStorageKind',
+          'photoSource',
+          'thumbnailDataUrl',
+          'createdAt',
+          'updatedAt',
+          'elapsedSeconds',
+          'completed',
+          'hasPlayedIntro',
+          'totalPieces',
+          'placedConnections',
+          'progressPercent',
+          'settings',
+          'trays',
+          'piecesJson'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.imageWidth is int && data.imageWidth >= 32 && data.imageWidth <= 8192
+        && data.imageHeight is int && data.imageHeight >= 32 && data.imageHeight <= 8192
+        && data.photoStorageKind is string && data.photoStorageKind in ['sample', 'firestore_photo', 'r2_url']
+        && isValidPhotoSource(data.photoStorageKind, data.photoSource)
+        && (!('thumbnailDataUrl' in data) || isValidImageDataUrl(data.thumbnailDataUrl, 150000))
+        && data.createdAt is int && data.createdAt > 0
+        && data.updatedAt is int && data.updatedAt >= data.createdAt
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 315360000
+        && data.completed is bool
+        && (!('hasPlayedIntro' in data) || data.hasPlayedIntro is bool)
+        && data.totalPieces is int && data.totalPieces >= 1 && data.totalPieces <= 1200
+        && data.placedConnections is int && data.placedConnections >= 0 && data.placedConnections <= data.totalPieces
+        && data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100
+        && isValidSettings(data.settings)
+        && data.trays is list && data.trays.size() <= 30
+        && data.piecesJson is string && data.piecesJson.size() >= 2 && data.piecesJson.size() <= 300000;
+    }
+
+    function isValidPuzzlePhoto(data, puzzleId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'puzzleId',
+          'mimeType',
+          'imageDataUrl',
+          'width',
+          'height',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'puzzleId',
+          'mimeType',
+          'imageDataUrl',
+          'width',
+          'height',
+          'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.puzzleId is string && data.puzzleId == puzzleId && data.puzzleId.size() >= 1 && data.puzzleId.size() <= 80
+        && data.mimeType is string && data.mimeType in ['image/webp', 'image/jpeg', 'image/png']
+        && isValidImageDataUrl(data.imageDataUrl, 920000)
+        && data.width is int && data.width >= 32 && data.width <= 4096
+        && data.height is int && data.height >= 32 && data.height <= 4096
+        && data.createdAt is int && data.createdAt > 0;
+    }
+
+    match /puzzles/{puzzleId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && puzzleId.size() >= 1 && puzzleId.size() <= 80
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidPuzzle(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged([
+          'ownerId',
+          'title',
+          'imageWidth',
+          'imageHeight',
+          'photoStorageKind',
+          'photoSource',
+          'thumbnailDataUrl',
+          'createdAt'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'updatedAt',
+          'elapsedSeconds',
+          'completed',
+          'hasPlayedIntro',
+          'totalPieces',
+          'placedConnections',
+          'progressPercent',
+          'settings',
+          'trays',
+          'piecesJson'
+        ])
+        && isValidPuzzle(request.resource.data);
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /puzzlePhotos/{puzzleId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && puzzleId.size() >= 1 && puzzleId.size() <= 80
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidPuzzlePhoto(request.resource.data, puzzleId);
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

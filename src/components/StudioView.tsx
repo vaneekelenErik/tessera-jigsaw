@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   Clock,
   Crop,
+  ExternalLink,
   FolderOpen,
   Frame,
   Grid3x3,
   ImagePlus,
   Layers,
+  LogIn,
+  LogOut,
   Play,
   RotateCw,
   Sliders,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   CropRect,
@@ -58,9 +63,16 @@ function computeCropForAspect(srcW: number, srcH: number, preset: CropPreset): C
   }
 }
 
+export interface AuthAlertState {
+  message: string;
+  needsStandaloneBrowser: boolean;
+  standaloneUrl: string;
+}
+
 export interface NewPuzzleLaunchConfig {
   imageBlob: Blob;
   thumbnailBlob: Blob;
+  sampleUrl?: string;
   title: string;
   width: number;
   height: number;
@@ -75,18 +87,32 @@ export interface NewPuzzleLaunchConfig {
 }
 
 interface StudioViewProps {
+  user: User | null;
+  authReady: boolean;
+  authBusy: boolean;
+  authAlert: AuthAlertState | null;
   library: PuzzleLibraryEntry[];
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  onDismissAuthAlert: () => void;
   onStartNewPuzzle: (config: NewPuzzleLaunchConfig) => void;
   onResumePuzzle: (puzzleId: string) => void;
   onDeletePuzzle: (puzzleId: string) => void;
 }
 
 export function StudioView({
+  user,
+  authReady,
+  authBusy,
+  authAlert,
   library,
   isBusy,
   progressInfo,
+  onSignIn,
+  onSignOut,
+  onDismissAuthAlert,
   onStartNewPuzzle,
   onResumePuzzle,
   onDeletePuzzle,
@@ -98,6 +124,7 @@ export function StudioView({
 
   // Selected source image state
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
+  const [selectedSampleUrl, setSelectedSampleUrl] = useState<string | undefined>(undefined);
   const [ingested, setIngested] = useState<IngestedImage | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
 
@@ -127,12 +154,18 @@ export function StudioView({
     };
   }, [ingested?.previewUrl]);
 
-  const loadImageSource = async (blob: File | Blob, labelHint?: string, recommendedPieces?: number) => {
+  const loadImageSource = async (
+    blob: File | Blob,
+    labelHint?: string,
+    recommendedPieces?: number,
+    sampleUrl?: string
+  ) => {
     setUploadError(null);
     setIngestingLabel('Preparing photo…');
     try {
       const processed = await ingestImageBlob(blob, labelHint);
       setSourceBlob(processed.blob);
+      setSelectedSampleUrl(sampleUrl);
       setIngested(processed);
       setTitleDraft(processed.title);
       setCropPreset('original');
@@ -152,7 +185,7 @@ export function StudioView({
       setUploadError(err);
       return;
     }
-    void loadImageSource(file, file.name);
+    void loadImageSource(file, file.name, undefined, undefined);
   };
 
   const handleSelectSample = async (sample: CuratedSample) => {
@@ -162,7 +195,7 @@ export function StudioView({
       const resp = await fetch(sample.url);
       if (!resp.ok) throw new Error('Could not load sample image.');
       const blob = await resp.blob();
-      await loadImageSource(blob, sample.title, sample.recommendedPieces);
+      await loadImageSource(blob, sample.title, sample.recommendedPieces, sample.url);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Could not load sample image.');
       setIngestingLabel(null);
@@ -211,6 +244,7 @@ export function StudioView({
     let finalThumb = ingested.thumbnailBlob;
     let finalW = ingested.width;
     let finalH = ingested.height;
+    let finalSampleUrl = selectedSampleUrl;
 
     // Apply crop cleanly if user picked a crop framing
     if (activeCropRect) {
@@ -221,6 +255,7 @@ export function StudioView({
         finalThumb = cropped.thumbnailBlob;
         finalW = cropped.width;
         finalH = cropped.height;
+        finalSampleUrl = undefined;
         URL.revokeObjectURL(cropped.previewUrl);
       } finally {
         setIngestingLabel(null);
@@ -230,6 +265,7 @@ export function StudioView({
     onStartNewPuzzle({
       imageBlob: finalBlob,
       thumbnailBlob: finalThumb,
+      sampleUrl: finalSampleUrl,
       title: titleDraft.trim() || ingested.title,
       width: finalW,
       height: finalH,
@@ -253,6 +289,9 @@ export function StudioView({
   const matSummaryLabel =
     matTheme === 'dark' ? 'Dark mat' : matTheme === 'mid' ? 'Neutral mat' : 'Light mat';
 
+  const accountDisplayName =
+    user?.displayName?.split(' ')[0] || user?.email?.split('@')[0] || 'Account';
+
   return (
     <div className="studio-page">
       {/* Top Editorial Header */}
@@ -263,32 +302,106 @@ export function StudioView({
           </div>
           <div>
             <h1 className="studio-wordmark">Tessera</h1>
-            <p className="studio-tagline">Private photo jigsaw puzzles — stored only on your device</p>
+            <p className="studio-tagline">Personal photo jigsaw puzzles — synced across your devices</p>
           </div>
         </div>
 
-        <nav className="studio-nav" aria-label="Studio sections">
-          <button
-            type="button"
-            id="tab-create-puzzle"
-            className={`studio-nav-btn${activeTab === 'create' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('create')}
-          >
-            <ImagePlus size={16} />
-            <span>New Puzzle</span>
-          </button>
-          <button
-            type="button"
-            id="tab-my-puzzles"
-            className={`studio-nav-btn${activeTab === 'library' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('library')}
-          >
-            <FolderOpen size={16} />
-            <span>My Puzzles</span>
-            {library.length > 0 && <span className="nav-count-badge">{library.length}</span>}
-          </button>
-        </nav>
+        <div className="studio-header-right">
+          <nav className="studio-nav" aria-label="Studio sections">
+            <button
+              type="button"
+              id="tab-create-puzzle"
+              className={`studio-nav-btn${activeTab === 'create' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('create')}
+            >
+              <ImagePlus size={16} />
+              <span>New Puzzle</span>
+            </button>
+            <button
+              type="button"
+              id="tab-my-puzzles"
+              className={`studio-nav-btn${activeTab === 'library' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('library')}
+            >
+              <FolderOpen size={16} />
+              <span>My Puzzles</span>
+              {library.length > 0 && <span className="nav-count-badge">{library.length}</span>}
+            </button>
+          </nav>
+
+          {authReady && (
+            <div className="studio-account-box">
+              {user ? (
+                <div className="account-pill">
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={accountDisplayName}
+                      className="account-avatar"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="account-avatar-fallback" aria-hidden="true">
+                      {accountDisplayName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="account-name">{accountDisplayName}</span>
+                  <button
+                    type="button"
+                    id="btn-sign-out"
+                    className="account-signout-btn"
+                    onClick={onSignOut}
+                    disabled={authBusy}
+                    title="Sign out"
+                    aria-label="Sign out"
+                  >
+                    <LogOut size={14} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  id="btn-google-signin"
+                  className="btn-google-signin"
+                  onClick={onSignIn}
+                  disabled={authBusy}
+                >
+                  <LogIn size={15} />
+                  <span>{authBusy ? 'Signing in…' : 'Sign in with Google'}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </header>
+
+      {authAlert && (
+        <div className="studio-auth-banner" role="alert">
+          <div className="studio-auth-banner-text">
+            <AlertTriangle size={16} />
+            <span>{authAlert.message}</span>
+            {authAlert.needsStandaloneBrowser && (
+              <a
+                href={authAlert.standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="auth-browser-link"
+              >
+                <ExternalLink size={13} />
+                <span>Open in Browser to Sign In</span>
+              </a>
+            )}
+          </div>
+          <button
+            type="button"
+            className="auth-banner-close"
+            onClick={onDismissAuthAlert}
+            aria-label="Dismiss notice"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="studio-main">
@@ -333,7 +446,7 @@ export function StudioView({
                   </div>
                   <h2 className="upload-heading">Drop a photo to start</h2>
                   <p className="upload-sub">
-                    JPEG, PNG, WebP, or iPhone HEIC · Stays private on your device.
+                    JPEG, PNG, WebP, or iPhone HEIC · Saved privately to your account.
                   </p>
                   <span className="btn-primary-warm upload-cta">Choose Photo</span>
                 </div>
@@ -685,7 +798,11 @@ export function StudioView({
             <div className="library-header">
               <div>
                 <h2>My Puzzles</h2>
-                <p>Saved automatically on this device for offline play.</p>
+                <p>
+                  {user
+                    ? 'Saved automatically to your account across devices.'
+                    : 'Sign in with Google to access your saved puzzles across devices.'}
+                </p>
               </div>
               <button
                 type="button"
@@ -697,7 +814,23 @@ export function StudioView({
               </button>
             </div>
 
-            {library.length === 0 ? (
+            {!user ? (
+              <div className="library-empty">
+                <FolderOpen size={30} />
+                <h3>Sign in to view your saved puzzles</h3>
+                <p>Your puzzle progress, custom trays, and uploaded photos stay synced to your account.</p>
+                <button
+                  type="button"
+                  id="btn-library-google-signin"
+                  className="btn-primary-warm"
+                  onClick={onSignIn}
+                  disabled={authBusy}
+                >
+                  <LogIn size={16} />
+                  <span>{authBusy ? 'Signing in…' : 'Sign in with Google'}</span>
+                </button>
+              </div>
+            ) : library.length === 0 ? (
               <div className="library-empty">
                 <FolderOpen size={30} />
                 <h3>No saved puzzles yet</h3>

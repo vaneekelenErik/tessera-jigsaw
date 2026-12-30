@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import type {
   BakedPuzzleAtlasResult,
-  PuzzleAsset,
   PuzzleLibraryEntry,
   PuzzleSettings,
   PuzzleState,
@@ -9,14 +9,19 @@ import type {
 import { slicePuzzleInWorker } from './engine/workerClient';
 import { createInitialPuzzleState } from './engine/puzzleFactory';
 import {
-  deletePuzzle,
-  getPuzzleAsset,
-  getPuzzleState,
-  listSavedPuzzles,
-  savePuzzleAsset,
-  savePuzzleStateImmediate,
-} from './storage/db';
-import { StudioView, type NewPuzzleLaunchConfig } from './components/StudioView';
+  auth,
+  getStandaloneBrowserUrl,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
+import {
+  createCloudPuzzle,
+  deleteCloudPuzzle,
+  loadCloudPuzzle,
+  saveCloudPuzzleStateImmediate,
+  subscribeUserPuzzles,
+} from './storage/cloudPuzzles';
+import { StudioView, type AuthAlertState, type NewPuzzleLaunchConfig } from './components/StudioView';
 import { PuzzleWorkspace } from './components/PuzzleWorkspace';
 
 interface ActiveSession {
@@ -28,12 +33,15 @@ interface ActiveSession {
 }
 
 export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authAlert, setAuthAlert] = useState<AuthAlertState | null>(null);
+
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [library, setLibrary] = useState<PuzzleLibraryEntry[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [progressInfo, setProgressInfo] = useState<{ percent: number; message: string } | null>(null);
-
-  const libraryUrlsRef = useRef<string[]>([]);
 
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
@@ -47,31 +55,87 @@ export function App() {
     }
   }, []);
 
-  const refreshLibrary = useCallback(async () => {
-    try {
-      const entries = await listSavedPuzzles();
-      // Revoke old library thumbnail object URLs before replacing (iOS Safari hygiene)
-      for (const oldUrl of libraryUrlsRef.current) {
-        URL.revokeObjectURL(oldUrl);
+  // Gate all Firestore puzzle queries strictly inside onAuthStateChanged
+  useEffect(() => {
+    let unsubPuzzles: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+      if (unsubPuzzles) {
+        unsubPuzzles();
+        unsubPuzzles = null;
       }
-      libraryUrlsRef.current = entries
-        .map((e) => e.thumbnailUrl)
-        .filter((u): u is string => Boolean(u));
-      setLibrary(entries);
-    } catch {
-      setLibrary([]);
+
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setLibrary([]);
+        return;
+      }
+
+      setAuthAlert(null);
+      unsubPuzzles = subscribeUserPuzzles(
+        nextUser.uid,
+        (entries) => {
+          setLibrary(entries);
+        },
+        () => {
+          setAuthAlert({
+            message: 'Unable to sync your saved puzzles right now. Please try reloading.',
+            needsStandaloneBrowser: false,
+            standaloneUrl: getStandaloneBrowserUrl(),
+          });
+        }
+      );
+    });
+
+    return () => {
+      if (unsubPuzzles) unsubPuzzles();
+      unsubAuth();
+    };
+  }, []);
+
+  const handleSignIn = useCallback(async (): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthAlert(null);
+    try {
+      const outcome = await signInWithGoogle();
+      if (!outcome.user && outcome.errorMessage) {
+        setAuthAlert({
+          message: outcome.errorMessage,
+          needsStandaloneBrowser: outcome.needsStandaloneBrowser,
+          standaloneUrl: outcome.standaloneUrl,
+        });
+      }
+      return outcome.user;
+    } finally {
+      setAuthBusy(false);
     }
   }, []);
 
-  useEffect(() => {
-    void refreshLibrary();
-    return () => {
-      for (const u of libraryUrlsRef.current) URL.revokeObjectURL(u);
-    };
-  }, [refreshLibrary]);
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    try {
+      await signOutUser();
+      setSession((prev) => {
+        disposeSessionResources(prev);
+        return null;
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [disposeSessionResources]);
 
   const handleStartNewPuzzle = async (config: NewPuzzleLaunchConfig) => {
+    // Deferred Sign-In on Save: let visitors configure freely, then sign in with Google on first save
+    let activeUser = auth.currentUser;
+    if (!activeUser) {
+      activeUser = await handleSignIn();
+      if (!activeUser) return;
+    }
+
     setIsBusy(true);
+    setAuthAlert(null);
     setProgressInfo({ percent: 4, message: 'Preparing your puzzle…' });
 
     try {
@@ -102,19 +166,19 @@ export function App() {
 
       const initialState = createInitialPuzzleState({ id, settings, baked });
 
-      const asset: PuzzleAsset = {
+      setProgressInfo({ percent: 94, message: 'Saving to your puzzle library…' });
+
+      await createCloudPuzzle({
+        uid: activeUser.uid,
         id,
         title: config.title,
         imageBlob: config.imageBlob,
         thumbnailBlob: config.thumbnailBlob,
-        imageWidth: config.width,
-        imageHeight: config.height,
-        createdAt: Date.now(),
-      };
-
-      // Split IndexedDB persistence: write asset once + initial lightweight state
-      await savePuzzleAsset(asset);
-      await savePuzzleStateImmediate(initialState);
+        sampleUrl: config.sampleUrl,
+        width: config.width,
+        height: config.height,
+        initialState,
+      });
 
       const imageUrl = URL.createObjectURL(config.imageBlob);
 
@@ -128,6 +192,15 @@ export function App() {
           initialState,
         };
       });
+    } catch (err) {
+      setAuthAlert({
+        message:
+          err instanceof Error && !err.message.startsWith('{')
+            ? err.message
+            : 'Could not save your puzzle to your account. Please try again.',
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
+      });
     } finally {
       setIsBusy(false);
       setProgressInfo(null);
@@ -135,44 +208,60 @@ export function App() {
   };
 
   const handleResumePuzzle = async (puzzleId: string) => {
+    if (!auth.currentUser) {
+      const signedIn = await handleSignIn();
+      if (!signedIn) return;
+    }
+
     setIsBusy(true);
+    setAuthAlert(null);
     setProgressInfo({ percent: 8, message: 'Opening saved puzzle…' });
 
     try {
-      const [asset, savedState] = await Promise.all([
-        getPuzzleAsset(puzzleId),
-        getPuzzleState(puzzleId),
-      ]);
-      if (!asset || !savedState) {
-        await refreshLibrary();
+      const loaded = await loadCloudPuzzle(puzzleId);
+      if (!loaded) {
+        setAuthAlert({
+          message: 'That saved puzzle could not be found.',
+          needsStandaloneBrowser: false,
+          standaloneUrl: getStandaloneBrowserUrl(),
+        });
         return;
       }
 
       // Deterministically reconstruct the exact same Bézier sprites & OKLab features from stored seed
       const baked = await slicePuzzleInWorker({
-        imageBlob: asset.imageBlob,
-        rows: savedState.settings.rows,
-        cols: savedState.settings.cols,
-        seed: savedState.settings.seed,
-        runAutoSort: false, // Trays & piece assignments are already persisted in savedState!
-        edgeDetection: savedState.settings.edgeDetection,
+        imageBlob: loaded.imageBlob,
+        rows: loaded.state.settings.rows,
+        cols: loaded.state.settings.cols,
+        seed: loaded.state.settings.seed,
+        runAutoSort: false, // Trays & piece assignments are already persisted in loaded.state
+        edgeDetection: loaded.state.settings.edgeDetection,
         onProgress: ({ percent, message }) => setProgressInfo({ percent, message }),
       });
 
-      const imageUrl = URL.createObjectURL(asset.imageBlob);
+      const imageUrl = URL.createObjectURL(loaded.imageBlob);
 
       setSession((prev) => {
         disposeSessionResources(prev);
         return {
-          id: asset.id,
-          title: asset.title || 'Saved Puzzle',
+          id: loaded.state.id,
+          title: loaded.title || 'Saved Puzzle',
           imageUrl,
           baked,
           initialState: {
-            ...savedState,
+            ...loaded.state,
             hasPlayedIntro: true,
           },
         };
+      });
+    } catch (err) {
+      setAuthAlert({
+        message:
+          err instanceof Error && !err.message.startsWith('{')
+            ? err.message
+            : 'Could not open that saved puzzle. Please try again.',
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
       });
     } finally {
       setIsBusy(false);
@@ -181,20 +270,20 @@ export function App() {
   };
 
   const handleReplayPuzzle = async () => {
-    if (!session) return;
+    if (!session || !auth.currentUser) return;
     const currentId = session.id;
-    const asset = await getPuzzleAsset(currentId);
-    const savedState = await getPuzzleState(currentId);
-    if (!asset || !savedState) return;
 
     setIsBusy(true);
     setProgressInfo({ percent: 10, message: 'Shuffling pieces for replay…' });
     try {
+      const loaded = await loadCloudPuzzle(currentId);
+      if (!loaded) return;
+
       const freshSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-      const nextSettings: PuzzleSettings = { ...savedState.settings, seed: freshSeed };
+      const nextSettings: PuzzleSettings = { ...loaded.state.settings, seed: freshSeed };
 
       const baked = await slicePuzzleInWorker({
-        imageBlob: asset.imageBlob,
+        imageBlob: loaded.imageBlob,
         rows: nextSettings.rows,
         cols: nextSettings.cols,
         seed: freshSeed,
@@ -204,19 +293,19 @@ export function App() {
       });
 
       const freshState = createInitialPuzzleState({
-        id: asset.id,
+        id: loaded.state.id,
         settings: nextSettings,
         baked,
       });
 
-      await savePuzzleStateImmediate(freshState);
-      const imageUrl = URL.createObjectURL(asset.imageBlob);
+      await saveCloudPuzzleStateImmediate(freshState);
+      const imageUrl = URL.createObjectURL(loaded.imageBlob);
 
       setSession((prev) => {
         disposeSessionResources(prev);
         return {
-          id: asset.id,
-          title: asset.title,
+          id: loaded.state.id,
+          title: loaded.title,
           imageUrl,
           baked,
           initialState: freshState,
@@ -233,12 +322,19 @@ export function App() {
       disposeSessionResources(prev);
       return null;
     });
-    void refreshLibrary();
   };
 
   const handleDeletePuzzle = async (puzzleId: string) => {
-    await deletePuzzle(puzzleId);
-    await refreshLibrary();
+    if (!auth.currentUser) return;
+    try {
+      await deleteCloudPuzzle(puzzleId);
+    } catch {
+      setAuthAlert({
+        message: 'Could not delete that puzzle right now. Please try again.',
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
+      });
+    }
   };
 
   if (session) {
@@ -257,9 +353,16 @@ export function App() {
 
   return (
     <StudioView
+      user={user}
+      authReady={authReady}
+      authBusy={authBusy}
+      authAlert={authAlert}
       library={library}
       isBusy={isBusy}
       progressInfo={progressInfo}
+      onSignIn={() => void handleSignIn()}
+      onSignOut={() => void handleSignOut()}
+      onDismissAuthAlert={() => setAuthAlert(null)}
       onStartNewPuzzle={(cfg) => void handleStartNewPuzzle(cfg)}
       onResumePuzzle={(id) => void handleResumePuzzle(id)}
       onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
