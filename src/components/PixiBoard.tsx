@@ -1471,10 +1471,15 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       };
 
       // --- Shuffle Intro Animation (PRD 3.5) ---
-      // 1. Show complete photo (~1.1s) -> 2. Crisp cut lines appear (~0.65s) -> 3. Pieces fan & sweep into trays/perimeter (~0.75s)
+      // 1. Show full photo on unobstructed canvas (0..900ms)
+      // 2. Progressive die-cut sweep across the photo + crisp cut beat (900..1780ms)
+      // 3. Staggered Tier 2 pieces fan & sweep onward into tray/perimeter (1780..2650ms)
+      // 4. Fire onIntroFinished() so the tray glides smoothly into view
       let introStartTime: number | null = null;
       let introPhaseSprite: Sprite | null = null;
       let introCutSprite: Sprite | null = null;
+      let introCutMask: Graphics | null = null;
+      let introCutGlint: Graphics | null = null;
       let introPieceTargets: Array<{
         id: number;
         startX: number;
@@ -1484,6 +1489,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         endX: number;
         endY: number;
         endRot: number;
+        stagger: number;
         goesToTray: boolean;
       }> = [];
 
@@ -1497,6 +1503,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           introPhaseSprite = new Sprite(fullPhotoTexture);
           introPhaseSprite.width = baked.boardWidth;
           introPhaseSprite.height = baked.boardHeight;
+          introPhaseSprite.alpha = 0;
           introContainer.addChild(introPhaseSprite);
 
           // Render crisp dual-pass cut lines (subtle dark groove + warm ivory highlight)
@@ -1531,35 +1538,57 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             introCutSprite.width = baked.boardWidth;
             introCutSprite.height = baked.boardHeight;
             introCutSprite.alpha = 0;
+
+            // Progressive top-to-bottom reveal mask so the cut visibly slices across the photo
+            introCutMask = new Graphics();
+            introCutMask.rect(0, 0, baked.boardWidth, 0.1).fill(0xffffff);
+            introContainer.addChild(introCutMask);
+            introCutSprite.mask = introCutMask;
             introContainer.addChild(introCutSprite);
+
+            // Subtle luminous cutting line traveling along the sweep front
+            introCutGlint = new Graphics();
+            introCutGlint.visible = false;
+            introContainer.addChild(introCutGlint);
           }
 
           const cx = baked.boardWidth * 0.5;
           const cy = baked.boardHeight * 0.5;
-          const traySweepY = -baked.boardHeight * 0.45;
+          const traySweepY = -baked.boardHeight * 0.42;
+          const maxRows = Math.max(1, settingsRef.current.rows - 1);
+          const maxCols = Math.max(1, settingsRef.current.cols - 1);
 
           introPieceTargets = piecesRef.current.map((p) => {
             const sx = (p.col + 0.5) * baked.pieceWidth;
             const sy = (p.row + 0.5) * baked.pieceHeight;
             const ang = Math.atan2(sy - cy, sx - cx);
             const dist = Math.hypot(sx - cx, sy - cy) + 80;
-            const fanX = sx + Math.cos(ang) * dist * 0.22;
-            const fanY = sy + Math.sin(ang) * dist * 0.22;
+            const fanX = sx + Math.cos(ang) * dist * 0.24;
+            const fanY = sy + Math.sin(ang) * dist * 0.24;
             const goesToTray = p.location === 'tray';
+            // Organic cascading wave stagger (top rows peel slightly ahead into top tray)
+            const rowFrac = p.row / maxRows;
+            const colSpread = Math.abs(p.col / maxCols - 0.5) * 0.4;
+            const stagger = Math.min(0.22, rowFrac * 0.16 + colSpread * 0.12);
+
             return {
               id: p.id,
               startX: sx,
               startY: sy,
               fanX,
               fanY,
-              endX: goesToTray ? cx + (sx - cx) * 0.35 : p.x,
+              endX: goesToTray ? cx + (sx - cx) * 0.36 : p.x,
               endY: goesToTray ? traySweepY : p.y,
               endRot: degToRad(p.rotation),
+              stagger,
               goesToTray,
             };
           });
 
           introStartTime = performance.now();
+        } else if (!destroyed) {
+          // Defensive guarantee: if full photo failed to decode, reveal tray immediately
+          callbacksRef.current.onIntroFinished();
         }
       }
 
@@ -1573,19 +1602,52 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         // 1. Shuffle Intro Animation timeline
         if (introStartTime !== null) {
           const elapsed = now - introStartTime;
-          const T_SHOW = 950;
-          const T_CUT = 1550;
-          const T_SWEEP = 2300;
+          const T_FADE_IN = 180;
+          const T_SHOW = 900;
+          const T_CUT_SWEEP = 1620;
+          const T_CUT_HOLD = 1780;
+          const T_SWEEP = 2640;
 
           if (elapsed < T_SHOW) {
-            // Show crisp full photo
+            // Stage 1: Crisp full-resolution photo alone on the craft table
+            if (introPhaseSprite) {
+              introPhaseSprite.alpha = Math.min(1, easeOutCubic(elapsed / T_FADE_IN));
+            }
             if (introCutSprite) introCutSprite.alpha = 0;
-          } else if (elapsed < T_CUT) {
-            // Crisp cut lines appear smoothly across photo
-            const t = easeOutCubic((elapsed - T_SHOW) / (T_CUT - T_SHOW));
-            if (introCutSprite) introCutSprite.alpha = t;
+            if (introCutGlint) introCutGlint.visible = false;
+          } else if (elapsed < T_CUT_SWEEP) {
+            // Stage 2a: Progressive die-cut lines sweep smoothly across the photo
+            if (introPhaseSprite) introPhaseSprite.alpha = 1;
+            const t = easeOutCubic((elapsed - T_SHOW) / (T_CUT_SWEEP - T_SHOW));
+            const revealH = Math.max(1, baked.boardHeight * t);
+            if (introCutSprite) {
+              introCutSprite.alpha = Math.min(1, t * 2.4);
+            }
+            if (introCutMask) {
+              introCutMask.clear();
+              introCutMask.rect(0, 0, baked.boardWidth, revealH).fill(0xffffff);
+            }
+            if (introCutGlint) {
+              const glintAlpha = Math.sin(t * Math.PI) * 0.65;
+              introCutGlint.visible = glintAlpha > 0.02;
+              introCutGlint.clear();
+              introCutGlint
+                .rect(0, Math.max(0, revealH - 6), baked.boardWidth, 6)
+                .fill({ color: 0xfff8eb, alpha: glintAlpha * 0.35 })
+                .moveTo(0, revealH)
+                .lineTo(baked.boardWidth, revealH)
+                .stroke({ color: 0xfffaf0, alpha: glintAlpha, width: 2.2 });
+            }
+          } else if (elapsed < T_CUT_HOLD) {
+            // Stage 2b: Brief crisp beat showing the fully-cut jigsaw grid before pieces lift off
+            if (introCutSprite) introCutSprite.alpha = 1;
+            if (introCutMask) {
+              introCutMask.clear();
+              introCutMask.rect(0, 0, baked.boardWidth, baked.boardHeight).fill(0xffffff);
+            }
+            if (introCutGlint) introCutGlint.visible = false;
           } else if (elapsed < T_SWEEP) {
-            // Hide static photo, fan individual sprites outward & sweep into trays/perimeter
+            // Stage 3: Swap seamlessly to full-res GPU pieces & sweep onward
             if (introContainer.visible) {
               introContainer.visible = false;
               clusterLayer.visible = true;
@@ -1595,31 +1657,44 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
                 if (!vis) continue;
                 vis.sprite.visible = true;
                 vis.sprite.alpha = 1;
+                vis.sprite.position.set(item.startX, item.startY);
+                vis.sprite.rotation = 0;
                 vis.sprite.scale.set(basePieceScale);
                 if (vis.sprite.parent !== looseLayer) looseLayer.addChild(vis.sprite);
               }
             }
-            const t = (elapsed - T_CUT) / (T_SWEEP - T_CUT);
-            const e = easeOutCubic(t);
+            const rawT = (elapsed - T_CUT_HOLD) / (T_SWEEP - T_CUT_HOLD);
             for (const item of introPieceTargets) {
               const vis = visuals.get(item.id);
               if (!vis) continue;
-              // Quadratic Bézier from start -> fan -> end
+              const localT = Math.max(0, Math.min(1, (rawT - item.stagger) / (1 - item.stagger)));
+              const e = easeOutCubic(localT);
+              // Quadratic Bézier from exact photo grid -> gentle fan -> onward target
               const inv = 1 - e;
               const x = inv * inv * item.startX + 2 * inv * e * item.fanX + e * e * item.endX;
               const y = inv * inv * item.startY + 2 * inv * e * item.fanY + e * e * item.endY;
               vis.sprite.position.set(x, y);
               vis.sprite.rotation = item.endRot * e;
               if (item.goesToTray) {
-                vis.sprite.alpha = Math.max(0, 1 - Math.max(0, (t - 0.55) / 0.45));
-                const s = basePieceScale * (1 - 0.35 * e);
-                vis.sprite.scale.set(s);
+                vis.sprite.alpha = Math.max(0, 1 - Math.max(0, (localT - 0.58) / 0.42));
+                vis.sprite.scale.set(basePieceScale * (1 - 0.36 * e));
+              } else {
+                vis.sprite.scale.set(basePieceScale);
               }
             }
           } else {
-            // Intro complete — restore crisp scale/alpha and sync real board state
+            // Stage 4: Intro complete — restore exact native scale/alpha, sync board, & reveal tray!
             introStartTime = null;
             introContainer.visible = false;
+            if (introCutSprite) introCutSprite.mask = null;
+            if (introCutMask) {
+              introCutMask.destroy();
+              introCutMask = null;
+            }
+            if (introCutGlint) {
+              introCutGlint.destroy();
+              introCutGlint = null;
+            }
             clusterLayer.visible = true;
             looseLayer.visible = true;
             for (const vis of visuals.values()) {

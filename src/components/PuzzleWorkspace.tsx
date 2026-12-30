@@ -139,9 +139,11 @@ export function PuzzleWorkspace({
     }, options?.durationMs ?? (canUndo ? 6500 : 2400));
   }, []);
 
-  // Show gentle top-right Save Progress nudge AFTER a puzzle has started (only when signed out)
+  const isIntroActive = !puzzleState.hasPlayedIntro && !puzzleState.completed;
+
+  // Show gentle top-right Save Progress nudge AFTER the intro finishes and tray is visible (only when signed out)
   useEffect(() => {
-    if (user || isSavedToCloud) {
+    if (user || isSavedToCloud || isIntroActive) {
       setShowSaveNudge(false);
       return;
     }
@@ -149,7 +151,7 @@ export function PuzzleWorkspace({
       setShowSaveNudge(true);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [user, isSavedToCloud]);
+  }, [user, isSavedToCloud, isIntroActive]);
 
   // Confirm with a calm toast when a guest puzzle finishes syncing after signing in
   useEffect(() => {
@@ -206,9 +208,9 @@ export function PuzzleWorkspace({
     };
   }, []);
 
-  // Elapsed timer (pauses when tab hidden or puzzle complete)
+  // Elapsed timer (pauses during intro animation, when tab hidden, or when puzzle complete)
   useEffect(() => {
-    if (puzzleState.completed) return;
+    if (puzzleState.completed || isIntroActive) return;
     const interval = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       commitState((prev) =>
@@ -218,7 +220,7 @@ export function PuzzleWorkspace({
       );
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [puzzleState.completed, commitState]);
+  }, [puzzleState.completed, isIntroActive, commitState]);
 
   const progress = useMemo(
     () => computeProgressStats(puzzleState.pieces),
@@ -703,6 +705,8 @@ export function PuzzleWorkspace({
           dragHoverZone={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.zone : null}
           looseBoardCount={looseBoardCount}
           externalDropSignal={externalDropSignal}
+          hiddenForIntro={isIntroActive}
+          openOnIntroReveal={puzzleState.settings.initialPlacement === 'tray'}
           trailingBarAction={
             <ProfileMenu
               user={user}
@@ -798,7 +802,10 @@ export function PuzzleWorkspace({
       )}
 
       {/* Bottom Floating Cozy HUD Bar — Progressively Disclosed */}
-      <div className="workspace-bottom-hud">
+      <div
+        className={`workspace-bottom-hud${isIntroActive ? ' is-intro-hidden' : ''}`}
+        aria-hidden={isIntroActive || undefined}
+      >
         {/* Left: Back + Title + Progress + Timer */}
         <div className="hud-cluster">
           <button

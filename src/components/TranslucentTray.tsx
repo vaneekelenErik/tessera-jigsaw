@@ -50,6 +50,8 @@ interface TranslucentTrayProps {
   dragHoverZone: 'tab' | 'body' | null;
   looseBoardCount: number;
   externalDropSignal: number;
+  hiddenForIntro?: boolean;
+  openOnIntroReveal?: boolean;
   trailingBarAction?: React.ReactNode;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
@@ -161,6 +163,8 @@ export function TranslucentTray({
   dragHoverZone,
   looseBoardCount,
   externalDropSignal,
+  hiddenForIntro = false,
+  openOnIntroReveal = true,
   trailingBarAction,
   onSelectTapPiece,
   onDragOutPiece,
@@ -173,19 +177,25 @@ export function TranslucentTray({
   onExtractRemainingEdges,
   onReturnLooseToTrays,
 }: TranslucentTrayProps) {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(() => !hiddenForIntro && openOnIntroReveal);
   const [activeTrayId, setActiveTrayId] = useState<string>(() => trays[0]?.id ?? '');
 
   // Tracks whether the tray auto-minimized for a tray->board drag/tap-place so it can
   // smoothly reopen on drop — cleared immediately on any manual open/close by the player!
   const pendingAutoReopenRef = useRef(false);
   const reopenTimerRef = useRef<number | null>(null);
+  const introRevealTimerRef = useRef<number | null>(null);
+  const wasHiddenForIntroRef = useRef(hiddenForIntro);
 
   const cancelPendingReopen = useCallback(() => {
     pendingAutoReopenRef.current = false;
     if (reopenTimerRef.current !== null) {
       window.clearTimeout(reopenTimerRef.current);
       reopenTimerRef.current = null;
+    }
+    if (introRevealTimerRef.current !== null) {
+      window.clearTimeout(introRevealTimerRef.current);
+      introRevealTimerRef.current = null;
     }
   }, []);
 
@@ -196,6 +206,36 @@ export function TranslucentTray({
     },
     [cancelPendingReopen]
   );
+
+  // When the opening photo -> cut -> sweep intro completes, glide the tray bar in first,
+  // then unfold the drawer smoothly so pieces feel freshly delivered into their trays.
+  useEffect(() => {
+    const prevHidden = wasHiddenForIntroRef.current;
+    wasHiddenForIntroRef.current = hiddenForIntro;
+
+    if (hiddenForIntro) {
+      cancelPendingReopen();
+      setIsOpen(false);
+      return;
+    }
+
+    if (prevHidden && !hiddenForIntro && openOnIntroReveal) {
+      if (introRevealTimerRef.current !== null) {
+        window.clearTimeout(introRevealTimerRef.current);
+      }
+      introRevealTimerRef.current = window.setTimeout(() => {
+        introRevealTimerRef.current = null;
+        setIsOpen(true);
+      }, 220);
+    }
+
+    return () => {
+      if (introRevealTimerRef.current !== null) {
+        window.clearTimeout(introRevealTimerRef.current);
+        introRevealTimerRef.current = null;
+      }
+    };
+  }, [hiddenForIntro, openOnIntroReveal, cancelPendingReopen]);
 
   // Quick-Sort Mode (PRD 3.2: pick destination tray, then tap pieces to zip them straight in)
   const [quickSortMode, setQuickSortMode] = useState(false);
@@ -750,9 +790,10 @@ export function TranslucentTray({
     <aside
       ref={drawerRef}
       id="translucent-tray-shell"
-      className={`tray-shell dock-${dockMode}${showBody ? ' is-open' : ' is-collapsed'}${isResizing ? ' is-resizing' : ''}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
+      className={`tray-shell dock-${dockMode}${showBody ? ' is-open' : ' is-collapsed'}${hiddenForIntro ? ' is-intro-hidden' : ''}${isResizing ? ' is-resizing' : ''}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
       style={shellStyle}
       aria-label="Puzzle piece trays"
+      aria-hidden={hiddenForIntro || undefined}
     >
       {/* Left-Edge Slide Handle when docked to Right Side Rail */}
       {dockMode === 'right' && (

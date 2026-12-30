@@ -1066,7 +1066,11 @@ input {
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
-  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease;
 }
 
 .tray-shell.dock-top {
@@ -1078,6 +1082,12 @@ input {
   border-right: none;
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 16px;
+}
+
+.tray-shell.dock-top.is-intro-hidden {
+  transform: translateY(-115%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tray-shell.is-resizing {
@@ -1098,6 +1108,12 @@ input {
   right: 12px;
   bottom: 84px;
   border-radius: 16px;
+}
+
+.tray-shell.dock-right.is-intro-hidden {
+  transform: translateX(115%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tray-shell.dock-right.is-open {
@@ -1734,6 +1750,18 @@ input {
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease;
+}
+
+.workspace-bottom-hud.is-intro-hidden {
+  transform: translateY(20px);
+  opacity: 0;
+}
+
+.workspace-bottom-hud.is-intro-hidden * {
+  pointer-events: none !important;
 }
 
 .hud-cluster {
