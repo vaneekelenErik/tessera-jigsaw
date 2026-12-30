@@ -24,8 +24,14 @@ import { computeProgressStats } from '../engine/unionFind';
 import { runAdaptiveColorSort } from '../engine/oklab';
 import { audioEngine } from '../engine/audio';
 import { createDebouncedStateSaver } from '../storage/db';
-import { PixiBoard, type PixiBoardHandle } from './PixiBoard';
+import {
+  PixiBoard,
+  type BoardDragOverTrayInfo,
+  type PixiBoardHandle,
+  type TrayDropTarget,
+} from './PixiBoard';
 import { TranslucentTray } from './TranslucentTray';
+import { FloatingPieceGhost } from './FloatingPieceGhost';
 import { ReferencePeek } from './ReferencePeek';
 import { CompletionModal, formatDuration } from './CompletionModal';
 
@@ -51,7 +57,7 @@ export function PuzzleWorkspace({
   const [muted, setMuted] = useState(() => audioEngine.isMuted());
   const [tapToPlaceMode, setTapToPlaceMode] = useState(false);
   const [selectedTapPieceId, setSelectedTapPieceId] = useState<number | null>(null);
-  const [dragHoverTrayId, setDragHoverTrayId] = useState<string | null>(null);
+  const [boardDragOverTray, setBoardDragOverTray] = useState<BoardDragOverTrayInfo | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -88,15 +94,23 @@ export function PuzzleWorkspace({
 
   const canSideDock = viewportWidth >= 860;
 
-  // Persist every state change debounced <= 350ms, and flush on unmount/pagehide
-  const commitState = useCallback((updater: (prev: PuzzleState) => PuzzleState) => {
-    setPuzzleState((prev) => {
-      const next = updater(prev);
-      stateRef.current = next;
-      saverRef.current.schedule(next);
-      return next;
-    });
-  }, []);
+  // Persist every state change debounced <= 350ms, and flush on unmount/pagehide.
+  // When `syncBoard` is true, also pushes updated piece tray assignments to PixiBoard's live ref
+  // so subsequent board drags never overwrite tray-side edits.
+  const commitState = useCallback(
+    (updater: (prev: PuzzleState) => PuzzleState, syncBoard = false) => {
+      setPuzzleState((prev) => {
+        const next = updater(prev);
+        stateRef.current = next;
+        saverRef.current.schedule(next);
+        if (syncBoard) {
+          boardRef.current?.syncFromExternalState(next.pieces);
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     const flushNow = () => {
@@ -145,22 +159,55 @@ export function PuzzleWorkspace({
     commitState((prev) => ({ ...prev, hasPlayedIntro: true }));
   }, [commitState]);
 
-  // Check if a board drag pointer is hovering over a tray tab drop zone
-  const handleCheckTrayDrop = useCallback((clientX: number, clientY: number): string | null => {
-    const els = document.elementsFromPoint(clientX, clientY);
-    for (const el of els) {
-      const tab = (el as HTMLElement).closest?.('[data-tray-drop-id]') as HTMLElement | null;
-      if (tab) {
-        return tab.dataset.trayDropId ?? null;
+  // Rock-solid bounding-rect hit-testing for tray tabs, open tray drawer body, and tray bar fallback.
+  // Works reliably under pointer capture, across Safari/Chrome/Firefox, and near viewport top edge.
+  const handleCheckTrayDrop = useCallback(
+    (clientX: number, clientY: number): TrayDropTarget | null => {
+      const shell = document.getElementById('translucent-tray-shell');
+      if (!shell) return null;
+
+      const cx = Math.max(1, Math.min(window.innerWidth - 1, clientX));
+      const cy = Math.max(1, Math.min(window.innerHeight - 1, clientY));
+
+      // Priority 1: Direct hit on any specific tray tab (with generous 6px vertical padding)
+      const tabs = shell.querySelectorAll<HTMLElement>('[data-tray-drop-id]');
+      for (const tab of tabs) {
+        const r = tab.getBoundingClientRect();
+        if (cx >= r.left - 3 && cx <= r.right + 3 && cy >= r.top - 6 && cy <= r.bottom + 6) {
+          const trayId = tab.dataset.trayDropId;
+          if (trayId) return { trayId, zone: 'tab' };
+        }
       }
-    }
-    return null;
-  }, []);
+
+      // Priority 2: Anywhere inside the open translucent drawer body -> drops into the active tray!
+      const body = shell.querySelector<HTMLElement>('[data-tray-body-drop-id]');
+      if (body) {
+        const r = body.getBoundingClientRect();
+        if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
+          const trayId = body.dataset.trayBodyDropId;
+          if (trayId) return { trayId, zone: 'body' };
+        }
+      }
+
+      // Priority 3: Anywhere on the tab bar container (e.g. gap between tabs) -> active tray fallback
+      const bar = shell.querySelector<HTMLElement>('[data-tray-bar-fallback-id]');
+      if (bar) {
+        const r = bar.getBoundingClientRect();
+        if (cx >= r.left && cx <= r.right && cy >= r.top - 4 && cy <= r.bottom + 6) {
+          const trayId = bar.dataset.trayBarFallbackId;
+          if (trayId) return { trayId, zone: 'tab' };
+        }
+      }
+
+      return null;
+    },
+    []
+  );
 
   const handleReturnPieceToTray = useCallback(
     (pieceId: number, trayId: string) => {
       const tray = stateRef.current.trays.find((t) => t.id === trayId);
-      if (tray) showToast(`Returned piece to ${tray.label}`);
+      if (tray) showToast(`Moved piece into ${tray.label}`);
       void pieceId;
     },
     [showToast]
@@ -178,17 +225,22 @@ export function PuzzleWorkspace({
     setSelectedTapPieceId(null);
   }, []);
 
-  // Move piece between trays (Quick-Sort)
+  // Move piece between trays (Quick-Sort or Tray-to-Tray drag)
   const handleMovePieceToTray = useCallback(
     (pieceId: number, targetTrayId: string) => {
-      commitState((prev) => ({
-        ...prev,
-        pieces: prev.pieces.map((p) =>
-          p.id === pieceId ? { ...p, location: 'tray', trayId: targetTrayId } : p
-        ),
-      }));
+      const tray = stateRef.current.trays.find((t) => t.id === targetTrayId);
+      commitState(
+        (prev) => ({
+          ...prev,
+          pieces: prev.pieces.map((p) =>
+            p.id === pieceId ? { ...p, location: 'tray', trayId: targetTrayId } : p
+          ),
+        }),
+        true
+      );
+      if (tray) showToast(`Moved piece into ${tray.label}`);
     },
-    [commitState]
+    [commitState, showToast]
   );
 
   // Create custom DIY tray
@@ -229,13 +281,16 @@ export function PuzzleWorkspace({
       if (sourceTrayId === targetTrayId) return;
       const src = stateRef.current.trays.find((t) => t.id === sourceTrayId);
       const dst = stateRef.current.trays.find((t) => t.id === targetTrayId);
-      commitState((prev) => ({
-        ...prev,
-        trays: prev.trays.filter((t) => t.id !== sourceTrayId),
-        pieces: prev.pieces.map((p) =>
-          p.location === 'tray' && p.trayId === sourceTrayId ? { ...p, trayId: targetTrayId } : p
-        ),
-      }));
+      commitState(
+        (prev) => ({
+          ...prev,
+          trays: prev.trays.filter((t) => t.id !== sourceTrayId),
+          pieces: prev.pieces.map((p) =>
+            p.location === 'tray' && p.trayId === sourceTrayId ? { ...p, trayId: targetTrayId } : p
+          ),
+        }),
+        true
+      );
       if (src && dst) showToast(`Merged "${src.label}" into "${dst.label}"`);
     },
     [commitState, showToast]
@@ -246,33 +301,36 @@ export function PuzzleWorkspace({
       const doomed = stateRef.current.trays.find((t) => t.id === trayId);
       if (!doomed || doomed.type === 'unsorted') return;
 
-      commitState((prev) => {
-        let unsorted = prev.trays.find((t) => t.type === 'unsorted');
-        const nextTrays = prev.trays.filter((t) => t.id !== trayId);
+      commitState(
+        (prev) => {
+          let unsorted = prev.trays.find((t) => t.type === 'unsorted');
+          const nextTrays = prev.trays.filter((t) => t.id !== trayId);
 
-        if (!unsorted) {
-          const maxOrder = nextTrays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
-          unsorted = {
-            id: 'sys-unsorted',
-            type: 'unsorted',
-            origin: 'system',
-            label: 'Unsorted',
-            hexColor: '#8d8478',
-            iconId: 'layers',
-            sortOrder: maxOrder + 1,
+          if (!unsorted) {
+            const maxOrder = nextTrays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+            unsorted = {
+              id: 'sys-unsorted',
+              type: 'unsorted',
+              origin: 'system',
+              label: 'Unsorted',
+              hexColor: '#8d8478',
+              iconId: 'layers',
+              sortOrder: maxOrder + 1,
+            };
+            nextTrays.push(unsorted);
+          }
+
+          const unsortedId = unsorted.id;
+          return {
+            ...prev,
+            trays: nextTrays,
+            pieces: prev.pieces.map((p) =>
+              p.location === 'tray' && p.trayId === trayId ? { ...p, trayId: unsortedId } : p
+            ),
           };
-          nextTrays.push(unsorted);
-        }
-
-        const unsortedId = unsorted.id;
-        return {
-          ...prev,
-          trays: nextTrays,
-          pieces: prev.pieces.map((p) =>
-            p.location === 'tray' && p.trayId === trayId ? { ...p, trayId: unsortedId } : p
-          ),
-        };
-      });
+        },
+        true
+      );
       showToast(`Deleted "${doomed.label}" — pieces moved to Unsorted`);
     },
     [commitState, showToast]
@@ -302,14 +360,17 @@ export function PuzzleWorkspace({
       trayIdPrefix: `assist-${Date.now()}`,
     });
 
-    commitState((cur) => ({
-      ...cur,
-      trays: [...cur.trays, ...result.trays],
-      pieces: cur.pieces.map((p) => {
-        const assigned = result.assignments[p.id];
-        return assigned ? { ...p, trayId: assigned } : p;
+    commitState(
+      (cur) => ({
+        ...cur,
+        trays: [...cur.trays, ...result.trays],
+        pieces: cur.pieces.map((p) => {
+          const assigned = result.assignments[p.id];
+          return assigned ? { ...p, trayId: assigned } : p;
+        }),
       }),
-    }));
+      true
+    );
 
     audioEngine.playQuickSortZip();
     showToast(`Auto-sorted ${unsortedPieces.length} unsorted pieces into ${result.trays.length} trays`);
@@ -327,28 +388,31 @@ export function PuzzleWorkspace({
     );
     if (edgeIds.size === 0) return;
 
-    commitState((cur) => {
-      let edgesTray = cur.trays.find((t) => t.type === 'edges');
-      let nextTrays = cur.trays;
-      if (!edgesTray) {
-        edgesTray = {
-          id: `assist-edges-${Date.now()}`,
-          type: 'edges',
-          origin: 'system',
-          label: 'Edges',
-          hexColor: '#5c8f83',
-          iconId: 'border-frame',
-          sortOrder: -1,
+    commitState(
+      (cur) => {
+        let edgesTray = cur.trays.find((t) => t.type === 'edges');
+        let nextTrays = cur.trays;
+        if (!edgesTray) {
+          edgesTray = {
+            id: `assist-edges-${Date.now()}`,
+            type: 'edges',
+            origin: 'system',
+            label: 'Edges',
+            hexColor: '#5c8f83',
+            iconId: 'border-frame',
+            sortOrder: -1,
+          };
+          nextTrays = [edgesTray, ...cur.trays];
+        }
+        const targetId = edgesTray.id;
+        return {
+          ...cur,
+          trays: nextTrays,
+          pieces: cur.pieces.map((p) => (edgeIds.has(p.id) ? { ...p, trayId: targetId } : p)),
         };
-        nextTrays = [edgesTray, ...cur.trays];
-      }
-      const targetId = edgesTray.id;
-      return {
-        ...cur,
-        trays: nextTrays,
-        pieces: cur.pieces.map((p) => (edgeIds.has(p.id) ? { ...p, trayId: targetId } : p)),
-      };
-    });
+      },
+      true
+    );
 
     audioEngine.playQuickSortZip();
     showToast(`Extracted ${edgeIds.size} border pieces into Edges tray`);
@@ -372,6 +436,11 @@ export function PuzzleWorkspace({
     onExitToLibrary();
   };
 
+  const hoveredTrayLabel = useMemo(() => {
+    if (!boardDragOverTray || boardDragOverTray.isCluster) return null;
+    return puzzleState.trays.find((t) => t.id === boardDragOverTray.trayId)?.label ?? null;
+  }, [boardDragOverTray, puzzleState.trays]);
+
   return (
     <main className={`workspace-root mat-theme-${puzzleState.settings.matTheme}`}>
       {/* 90%+ Viewport GPU-Accelerated PixiJS v8 Board */}
@@ -391,7 +460,7 @@ export function PuzzleWorkspace({
         onTapPlaceConsumed={handleTapPlaceConsumed}
         onCheckTrayDrop={handleCheckTrayDrop}
         onReturnPieceToTray={handleReturnPieceToTray}
-        onDragHoverTrayChange={setDragHoverTrayId}
+        onBoardDragOverTrayChange={setBoardDragOverTray}
         onZoomChange={setZoomPercent}
       />
 
@@ -406,7 +475,8 @@ export function PuzzleWorkspace({
           canSideDock={canSideDock}
           tapToPlaceMode={tapToPlaceMode}
           selectedTapPieceId={selectedTapPieceId}
-          dragHoverTrayId={dragHoverTrayId}
+          dragHoverTrayId={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.trayId : null}
+          dragHoverZone={boardDragOverTray && !boardDragOverTray.isCluster ? boardDragOverTray.zone : null}
           onSelectTapPiece={setSelectedTapPieceId}
           onDragOutPiece={handleDragOutPiece}
           onMovePieceToTray={handleMovePieceToTray}
@@ -416,6 +486,19 @@ export function PuzzleWorkspace({
           onDeleteTray={handleDeleteTray}
           onAutoSortUnsorted={handleAutoSortUnsorted}
           onExtractRemainingEdges={handleExtractRemainingEdges}
+        />
+      )}
+
+      {/* Floating Piece Ghost when dragging a board piece over the frosted-glass tray */}
+      {boardDragOverTray && (
+        <FloatingPieceGhost
+          baked={baked}
+          pieceId={boardDragOverTray.pieceId}
+          rotation={boardDragOverTray.rotation}
+          clientX={boardDragOverTray.clientX}
+          clientY={boardDragOverTray.clientY}
+          targetLabel={boardDragOverTray.zone === 'tab' ? hoveredTrayLabel : null}
+          hintLabel={boardDragOverTray.isCluster ? 'Joined clusters stay on the board' : null}
         />
       )}
 

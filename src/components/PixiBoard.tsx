@@ -39,6 +39,21 @@ export interface PixiBoardHandle {
   syncFromExternalState: (pieces: PieceState[]) => void;
 }
 
+export interface TrayDropTarget {
+  trayId: string;
+  zone: 'tab' | 'body';
+}
+
+export interface BoardDragOverTrayInfo {
+  pieceId: number;
+  rotation: RotationAngle;
+  clientX: number;
+  clientY: number;
+  trayId: string;
+  zone: 'tab' | 'body';
+  isCluster: boolean;
+}
+
 interface PixiBoardProps {
   baked: BakedPuzzleAtlasResult;
   imageUrl: string;
@@ -52,9 +67,9 @@ interface PixiBoardProps {
   onPiecesMutated: (pieces: PieceState[], isComplete: boolean) => void;
   onIntroFinished: () => void;
   onTapPlaceConsumed: (pieceId: number) => void;
-  onCheckTrayDrop: (clientX: number, clientY: number) => string | null;
+  onCheckTrayDrop: (clientX: number, clientY: number) => TrayDropTarget | null;
   onReturnPieceToTray: (pieceId: number, trayId: string) => void;
-  onDragHoverTrayChange: (trayId: string | null) => void;
+  onBoardDragOverTrayChange: (info: BoardDragOverTrayInfo | null) => void;
   onZoomChange?: (zoomPercent: number) => void;
 }
 
@@ -118,7 +133,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onTapPlaceConsumed,
     onCheckTrayDrop,
     onReturnPieceToTray,
-    onDragHoverTrayChange,
+    onBoardDragOverTrayChange,
     onZoomChange,
   },
   ref
@@ -144,7 +159,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onTapPlaceConsumed,
     onCheckTrayDrop,
     onReturnPieceToTray,
-    onDragHoverTrayChange,
+    onBoardDragOverTrayChange,
     onZoomChange,
   });
   callbacksRef.current = {
@@ -153,7 +168,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     onTapPlaceConsumed,
     onCheckTrayDrop,
     onReturnPieceToTray,
-    onDragHoverTrayChange,
+    onBoardDragOverTrayChange,
     onZoomChange,
   };
 
@@ -878,13 +893,23 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       let panState: { pointerId: number; lastX: number; lastY: number } | null = null;
       let pinchState: { dist: number; midX: number; midY: number } | null = null;
       let hoveredPieceId: number | null = null;
-      let lastHoveredTrayId: string | null = null;
+      let hadTrayHoverOverlay = false;
 
       const clearTrayHover = () => {
-        if (lastHoveredTrayId !== null) {
-          lastHoveredTrayId = null;
-          callbacksRef.current.onDragHoverTrayChange(null);
+        if (hadTrayHoverOverlay) {
+          hadTrayHoverOverlay = false;
+          callbacksRef.current.onBoardDragOverTrayChange(null);
         }
+      };
+
+      const checkTrayDropAtPointer = (clientX: number, clientY: number, touchLifted: boolean) => {
+        // Check exact pointer first; on touch, also check lifted piece center 28px above fingertip
+        const direct = callbacksRef.current.onCheckTrayDrop(clientX, clientY);
+        if (direct) return direct;
+        if (touchLifted) {
+          return callbacksRef.current.onCheckTrayDrop(clientX, clientY - TOUCH_DRAG_OFFSET_PX);
+        }
+        return null;
       };
 
       const startPinchFromPointers = () => {
@@ -933,6 +958,12 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         piece.zIndex = nextLooseZ++;
 
         pointers.set(pointerId, { id: pointerId, x: clientX, y: clientY, type: pointerType });
+
+        try {
+          canvas.setPointerCapture(pointerId);
+        } catch {
+          // ignore if synthetic or already released
+        }
 
         dragState = {
           pointerId,
@@ -1142,13 +1173,26 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               }
             }
 
-            // Highlight tray tab if dragging a loose single piece back over the tray bar
-            if (dragState.isSinglePiece) {
-              const trayHover = callbacksRef.current.onCheckTrayDrop(e.clientX, e.clientY);
-              if (trayHover !== lastHoveredTrayId) {
-                lastHoveredTrayId = trayHover;
-                callbacksRef.current.onDragHoverTrayChange(trayHover);
-              }
+            // Highlight tray tab/drawer & lift floating ghost above glass when dragging over trays
+            const dropTarget = checkTrayDropAtPointer(
+              e.clientX,
+              e.clientY,
+              dragState.touchOffsetApplied
+            );
+            if (dropTarget) {
+              const draggedPiece = piecesRef.current[dragState.pieceId];
+              hadTrayHoverOverlay = true;
+              callbacksRef.current.onBoardDragOverTrayChange({
+                pieceId: dragState.pieceId,
+                rotation: draggedPiece?.rotation ?? 0,
+                clientX: e.clientX,
+                clientY: dragState.touchOffsetApplied ? e.clientY - TOUCH_DRAG_OFFSET_PX : e.clientY,
+                trayId: dropTarget.trayId,
+                zone: dropTarget.zone,
+                isCluster: !dragState.isSinglePiece,
+              });
+            } else if (hadTrayHoverOverlay) {
+              clearTrayHover();
             }
           }
           return;
@@ -1208,18 +1252,22 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             return;
           }
 
-          // Check if dropped onto a tray tab to return loose piece to that tray
+          // Check if dropped onto any tray tab, open tray drawer body, or tray bar
           if (active.isSinglePiece) {
-            const dropTrayId = callbacksRef.current.onCheckTrayDrop(e.clientX, e.clientY);
-            if (dropTrayId) {
+            const dropTarget = checkTrayDropAtPointer(
+              e.clientX,
+              e.clientY,
+              active.touchOffsetApplied
+            );
+            if (dropTarget) {
               const p = piecesRef.current[active.pieceId];
               if (p) {
                 p.location = 'tray';
-                p.trayId = dropTrayId;
+                p.trayId = dropTarget.trayId;
                 p.groupId = p.id;
                 syncBoardSprites(null);
                 audioEngine.playQuickSortZip();
-                callbacksRef.current.onReturnPieceToTray(p.id, dropTrayId);
+                callbacksRef.current.onReturnPieceToTray(p.id, dropTarget.trayId);
                 callbacksRef.current.onPiecesMutated(
                   piecesRef.current.map((item) => ({ ...item })),
                   false

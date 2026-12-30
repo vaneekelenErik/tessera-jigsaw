@@ -2007,6 +2007,98 @@ input {
 }
 
 /* ============================================================
+   FLOATING DRAG GHOST & TRAY DROP-ZONE FEEDBACK
+   ============================================================ */
+
+.tray-drawer-body {
+  position: relative;
+}
+
+.tray-shell.has-drop-hover {
+  border-color: rgba(252, 211, 157, 0.55);
+}
+
+.tray-drawer-body.is-body-drop-target {
+  box-shadow: inset 0 0 0 2px rgba(252, 211, 157, 0.65);
+  background: rgba(194, 94, 62, 0.14);
+}
+
+.tray-body-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 20;
+  border-radius: 12px;
+  border: 2px dashed rgba(252, 211, 157, 0.85);
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.tray-body-drop-overlay span {
+  background: var(--accent-warm);
+  color: #fffdf9;
+  font-size: 0.86rem;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.floating-piece-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  pointer-events: none;
+  margin-left: -37px;
+  margin-top: -37px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  will-change: transform;
+}
+
+.floating-piece-chip {
+  width: 74px;
+  height: 74px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.45));
+  transition: transform 120ms ease;
+}
+
+.floating-piece-chip.has-target {
+  transform: scale(0.92);
+}
+
+.floating-piece-canvas {
+  width: 74px;
+  height: 74px;
+  display: block;
+}
+
+.floating-piece-badge {
+  background: var(--accent-warm);
+  color: #fffdf9;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.floating-piece-badge.is-subtle {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(248, 246, 242, 0.9);
+}
+
+/* ============================================================
    RESPONSIVE BREAKPOINTS (MOBILE PORTRAIT / TABLET)
    ============================================================ */
 

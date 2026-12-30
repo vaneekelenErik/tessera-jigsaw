@@ -28,10 +28,12 @@ import type {
   BakedPuzzleAtlasResult,
   PieceSpriteFrame,
   PieceState,
+  RotationAngle,
   Tray,
   TrayDockMode,
 } from '../types/puzzle';
 import { CUSTOM_TRAY_SWATCHES, TRAY_ICON_IDS, TrayIcon } from './TrayIcons';
+import { FloatingPieceGhost } from './FloatingPieceGhost';
 import { audioEngine } from '../engine/audio';
 
 interface TranslucentTrayProps {
@@ -44,6 +46,7 @@ interface TranslucentTrayProps {
   tapToPlaceMode: boolean;
   selectedTapPieceId: number | null;
   dragHoverTrayId: string | null;
+  dragHoverZone: 'tab' | 'body' | null;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
     pieceId: number,
@@ -150,6 +153,7 @@ export function TranslucentTray({
   tapToPlaceMode,
   selectedTapPieceId,
   dragHoverTrayId,
+  dragHoverZone,
   onSelectTapPiece,
   onDragOutPiece,
   onMovePieceToTray,
@@ -184,14 +188,26 @@ export function TranslucentTray({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportDims, setViewportDims] = useState({ width: 420, height: 260 });
 
-  // Active drag-out gesture tracking
+  // Active tray-to-tray or tray-to-board drag gesture tracking
   const dragAttemptRef = useRef<{
     pieceId: number;
+    sourceTrayId: string;
+    rotation: RotationAngle;
     pointerId: number;
     pointerType: string;
     startX: number;
     startY: number;
+    isDragging: boolean;
     handedOff: boolean;
+    overTabId: string | null;
+  } | null>(null);
+  const [trayDragGhost, setTrayDragGhost] = useState<{
+    pieceId: number;
+    sourceTrayId: string;
+    rotation: RotationAngle;
+    x: number;
+    y: number;
+    overTabId: string | null;
   } | null>(null);
   const suppressNextClickRef = useRef(false);
 
@@ -293,7 +309,26 @@ export function TranslucentTray({
     });
   }, [activePieces, startRow, endRow, colsPerRow, rowHeight]);
 
-  // Drag-out-of-tray detection -> Auto-retract drawer and hand piece off to PixiJS board!
+  // Hit-test tray tabs via getBoundingClientRect (immune to pointer capture & z-index quirks)
+  const hitTestTrayTab = useCallback((clientX: number, clientY: number): string | null => {
+    const tabs = drawerRef.current?.querySelectorAll<HTMLElement>('[data-tray-drop-id]');
+    if (!tabs) return null;
+    const pad = 6;
+    for (const tab of tabs) {
+      const r = tab.getBoundingClientRect();
+      if (
+        clientX >= r.left - 2 &&
+        clientX <= r.right + 2 &&
+        clientY >= r.top - pad &&
+        clientY <= r.bottom + pad
+      ) {
+        return tab.dataset.trayDropId ?? null;
+      }
+    }
+    return null;
+  }, []);
+
+  // Tray-to-Tray drag AND Tray-to-Board auto-retract handoff
   useEffect(() => {
     const onWindowPointerMove = (e: PointerEvent) => {
       const attempt = dragAttemptRef.current;
@@ -301,32 +336,65 @@ export function TranslucentTray({
       if (quickSortMode || tapToPlaceMode) return;
 
       const dist = Math.hypot(e.clientX - attempt.startX, e.clientY - attempt.startY);
-      if (dist < 10) return;
+      if (!attempt.isDragging && dist < 8) return;
+
+      attempt.isDragging = true;
+      suppressNextClickRef.current = true;
+
+      const overTab = hitTestTrayTab(e.clientX, e.clientY);
+      attempt.overTabId = overTab;
 
       const drawerRect = drawerRef.current?.getBoundingClientRect();
       const crossedOutOfDrawer = drawerRect
         ? dockMode === 'top'
-          ? e.clientY > drawerRect.bottom - 14
-          : e.clientX < drawerRect.left + 14
-        : dist > 26;
+          ? e.clientY > drawerRect.bottom - 10
+          : e.clientX < drawerRect.left + 10
+        : dist > 36;
 
-      // Also hand off immediately if dragging decisively downward (top dock) or leftward (right dock)
-      const decisivePull =
-        dockMode === 'top'
-          ? e.clientY - attempt.startY > 28 && Math.abs(e.clientY - attempt.startY) > Math.abs(e.clientX - attempt.startX) * 1.15
-          : attempt.startX - e.clientX > 28 && Math.abs(attempt.startX - e.clientX) > Math.abs(e.clientY - attempt.startY) * 1.15;
+      // Also hand off smoothly if pulling decisively toward the board (and not aiming at a tray tab)
+      const decisiveBoardPull =
+        !overTab &&
+        (dockMode === 'top'
+          ? e.clientY - attempt.startY > 44 &&
+            Math.abs(e.clientY - attempt.startY) > Math.abs(e.clientX - attempt.startX) * 1.25
+          : attempt.startX - e.clientX > 44 &&
+            Math.abs(attempt.startX - e.clientX) > Math.abs(e.clientY - attempt.startY) * 1.25);
 
-      if (crossedOutOfDrawer || decisivePull) {
+      if (crossedOutOfDrawer || decisiveBoardPull) {
         attempt.handedOff = true;
-        suppressNextClickRef.current = true;
+        setTrayDragGhost(null);
         setIsOpen(false);
         onDragOutPiece(attempt.pieceId, e.clientX, e.clientY, e.pointerId, e.pointerType);
+        return;
       }
+
+      // Show crisp floating piece preview above frosted-glass tabs while dragging inside tray
+      setTrayDragGhost({
+        pieceId: attempt.pieceId,
+        sourceTrayId: attempt.sourceTrayId,
+        rotation: attempt.rotation,
+        x: e.clientX,
+        y: attempt.pointerType === 'touch' ? e.clientY - 24 : e.clientY,
+        overTabId: overTab,
+      });
     };
 
     const onWindowPointerUp = (e: PointerEvent) => {
-      if (dragAttemptRef.current?.pointerId === e.pointerId) {
-        dragAttemptRef.current = null;
+      const attempt = dragAttemptRef.current;
+      if (!attempt || attempt.pointerId !== e.pointerId) return;
+      dragAttemptRef.current = null;
+      setTrayDragGhost(null);
+
+      if (attempt.isDragging && !attempt.handedOff) {
+        const dropTabId = hitTestTrayTab(e.clientX, e.clientY) ?? attempt.overTabId;
+        if (dropTabId && dropTabId !== attempt.sourceTrayId) {
+          audioEngine.playQuickSortZip();
+          onMovePieceToTray(attempt.pieceId, dropTabId);
+        }
+        // Reset click suppression on next tick so future taps work cleanly
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
       }
     };
 
@@ -338,7 +406,7 @@ export function TranslucentTray({
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
     };
-  }, [dockMode, quickSortMode, tapToPlaceMode, onDragOutPiece]);
+  }, [dockMode, quickSortMode, tapToPlaceMode, hitTestTrayTab, onDragOutPiece, onMovePieceToTray]);
 
   const handlePiecePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>, piece: PieceState) => {
@@ -346,14 +414,18 @@ export function TranslucentTray({
       if (quickSortMode || tapToPlaceMode) return;
       dragAttemptRef.current = {
         pieceId: piece.id,
+        sourceTrayId: piece.trayId ?? activeTrayId,
+        rotation: piece.rotation,
         pointerId: e.pointerId,
         pointerType: e.pointerType,
         startX: e.clientX,
         startY: e.clientY,
+        isDragging: false,
         handedOff: false,
+        overTabId: null,
       };
     },
-    [quickSortMode, tapToPlaceMode]
+    [quickSortMode, tapToPlaceMode, activeTrayId]
   );
 
   const handlePieceClick = useCallback(
@@ -432,20 +504,39 @@ export function TranslucentTray({
 
   const otherTraysForMerge = sortedTrays.filter((t) => t.id !== activeTray?.id);
 
+  // Highlight hovered tab whether dragging from board OR dragging from another tray
+  const effectiveHoverTabId =
+    (trayDragGhost?.overTabId && trayDragGhost.overTabId !== trayDragGhost.sourceTrayId
+      ? trayDragGhost.overTabId
+      : null) ?? dragHoverTrayId;
+
+  const isBodyDropTarget =
+    isOpen && Boolean(dragHoverTrayId) && dragHoverZone === 'body' && activeTray?.id === dragHoverTrayId;
+
+  const ghostTargetTrayLabel = useMemo(() => {
+    if (!trayDragGhost?.overTabId || trayDragGhost.overTabId === trayDragGhost.sourceTrayId) {
+      return null;
+    }
+    return sortedTrays.find((t) => t.id === trayDragGhost.overTabId)?.label ?? null;
+  }, [trayDragGhost, sortedTrays]);
+
   return (
     <aside
       ref={drawerRef}
       id="translucent-tray-shell"
-      className={`tray-shell dock-${dockMode}${isOpen ? ' is-open' : ' is-collapsed'}`}
+      className={`tray-shell dock-${dockMode}${isOpen ? ' is-open' : ' is-collapsed'}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
       aria-label="Puzzle piece trays"
     >
-      {/* Compact Tab Bar (always visible & acts as drop targets for returning board pieces) */}
-      <div className="tray-tab-bar">
+      {/* Compact Tab Bar (always visible & acts as drop targets for board pieces AND tray-to-tray sorting) */}
+      <div
+        className="tray-tab-bar"
+        data-tray-bar-fallback-id={activeTray?.id ?? ''}
+      >
         <div className="tray-tabs-scroll" role="tablist" aria-label="Piece sorting trays">
           {sortedTrays.map((tray) => {
             const count = countsByTray.get(tray.id) ?? 0;
             const isActive = tray.id === activeTray?.id;
-            const isDropTarget = dragHoverTrayId === tray.id;
+            const isDropTarget = effectiveHoverTabId === tray.id;
             return (
               <button
                 key={tray.id}
@@ -516,9 +607,17 @@ export function TranslucentTray({
         </div>
       </div>
 
-      {/* Expandable Frosted-Glass Drawer Body */}
+      {/* Expandable Frosted-Glass Drawer Body (also accepts board piece drops anywhere inside!) */}
       {isOpen && (
-        <div className="tray-drawer-body">
+        <div
+          className={`tray-drawer-body${isBodyDropTarget ? ' is-body-drop-target' : ''}`}
+          data-tray-body-drop-id={activeTray?.id ?? ''}
+        >
+          {isBodyDropTarget && activeTray && (
+            <div className="tray-body-drop-overlay" aria-hidden="true">
+              <span>Release to place in {activeTray.label}</span>
+            </div>
+          )}
           {/* Active Tray Toolbar */}
           <div className="tray-toolbar">
             <div className="tray-toolbar-left">
@@ -864,9 +963,20 @@ export function TranslucentTray({
               ? 'Tap any piece to file it into the selected tray.'
               : tapToPlaceMode
                 ? 'Tap-to-Place active: tap a piece, then tap anywhere on the board.'
-                : 'Drag a piece past the tray edge to drop onto the board — or tap to place.'}
+                : 'Drag a piece onto another tray tab to sort, drag out onto the board, or tap to place.'}
           </div>
         </div>
+      )}
+
+      {trayDragGhost && (
+        <FloatingPieceGhost
+          baked={baked}
+          pieceId={trayDragGhost.pieceId}
+          rotation={trayDragGhost.rotation}
+          clientX={trayDragGhost.x}
+          clientY={trayDragGhost.y}
+          targetLabel={ghostTargetTrayLabel}
+        />
       )}
     </aside>
   );
