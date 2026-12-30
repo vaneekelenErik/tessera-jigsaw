@@ -86,6 +86,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const isStaticAssetRequest =
+    normalized.startsWith('/assets/') ||
+    normalized.startsWith('/samples/') ||
+    /\.(?:js|mjs|css|map|json|webmanifest|svg|png|jpe?g|webp|avif|ico|woff2?|wasm)$/i.test(normalized);
+
+  if (isStaticAssetRequest) {
+    res.writeHead(404, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end('Asset Not Found');
+    return;
+  }
+
   const indexHtml = path.join(distDir, 'index.html');
   if (fs.existsSync(indexHtml)) {
     if (method === 'HEAD') {

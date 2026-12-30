@@ -1,7 +1,7 @@
 // Offline-capable PWA Service Worker for Tessera Jigsaw Studio
 // Network-first for HTML navigations so new deployments appear immediately,
 // Cache-first for immutable content-hashed Vite bundles and static media.
-const CACHE_NAME = 'tessera-jigsaw-v7';
+const CACHE_NAME = 'tessera-jigsaw-v8';
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/icon.svg',
@@ -9,6 +9,17 @@ const PRECACHE_ASSETS = [
   '/samples/botanical-conservatory.jpg',
   '/samples/harbor-sunset.jpg',
 ];
+
+function isCacheableAssetResponse(pathname, resp) {
+  if (!resp || resp.status !== 200 || resp.type !== 'basic') return false;
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  // Never poison the asset cache with an HTML fallback page for JS/CSS/WASM/media files
+  if (contentType.includes('text/html')) return false;
+  if (/\.(?:js|mjs)$/i.test(pathname) && !contentType.includes('javascript')) return false;
+  if (/\.css$/i.test(pathname) && !contentType.includes('text/css')) return false;
+  if (/\.wasm$/i.test(pathname) && !contentType.includes('wasm')) return false;
+  return true;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -59,12 +70,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for content-hashed /assets/* bundles and static media
+  // Cache-first for content-hashed /assets/* bundles and static media, with MIME validation
   event.respondWith(
     caches.match(req).then((cached) => {
-      if (cached) return cached;
+      if (cached && isCacheableAssetResponse(url.pathname, cached)) {
+        return cached;
+      }
       return fetch(req).then((resp) => {
-        if (resp && resp.status === 200 && resp.type === 'basic') {
+        if (isCacheableAssetResponse(url.pathname, resp)) {
           const copy = resp.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
         }

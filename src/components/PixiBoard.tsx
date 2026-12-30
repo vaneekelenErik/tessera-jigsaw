@@ -3,6 +3,7 @@ import {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
 } from 'react';
 import {
   Application,
@@ -11,6 +12,7 @@ import {
   ImageSource,
   Mesh,
   Rectangle,
+  RendererType,
   Sprite,
   Texture,
   type Geometry,
@@ -148,6 +150,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
 
   // Live mutable refs so 60 FPS ticker & pointer handlers never stall on React re-renders
   const piecesRef = useRef<PieceState[]>(initialPieces.map((p) => ({ ...p })));
@@ -231,7 +234,8 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     if (!host) return;
 
     let destroyed = false;
-    const app = new Application();
+    let activeApp: Application | null = null;
+    setBoardError(null);
 
     // Textures, shaders & geometries we must explicitly destroy for iOS Safari VRAM hygiene
     const ownedBaseTextures: Texture[] = [];
@@ -244,19 +248,37 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
     let cleanupListeners: (() => void) | null = null;
 
     const initBoard = async () => {
-      await app.init({
+      const initOptions = {
         resizeTo: host,
         antialias: true,
         backgroundAlpha: 0,
         resolution: Math.min(window.devicePixelRatio || 1, 3),
         autoDensity: true,
-        preference: 'webgl',
-      });
+      };
+
+      let app = new Application();
+      try {
+        await app.init({ ...initOptions, preference: 'webgl' });
+      } catch (webglErr) {
+        try {
+          app.destroy(true);
+        } catch {
+          // ignore partial init failure
+        }
+        if (destroyed) return;
+        app = new Application();
+        try {
+          await app.init({ ...initOptions, preference: 'canvas' });
+        } catch {
+          throw webglErr;
+        }
+      }
 
       if (destroyed) {
         app.destroy(true, { children: true, texture: true, textureSource: true });
         return;
       }
+      activeApp = app;
 
       const canvas = app.canvas;
       canvas.style.width = '100%';
@@ -352,16 +374,19 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       await fullPhotoPromise;
       if (destroyed) return;
 
-      // Draw board guide mat frame
+      // Draw crisp, tactile board guide mat frame
       const drawBoardGuide = (theme: MatTheme) => {
         boardGuideGfx.clear();
         const pad = 16;
         const fillColor =
-          theme === 'dark' ? 0x0b1017 : theme === 'mid' ? 0x5c554c : 0xd5cdc0;
-        const fillAlpha = theme === 'dark' ? 0.34 : theme === 'mid' ? 0.24 : 0.35;
+          theme === 'dark' ? 0x090e15 : theme === 'mid' ? 0x564f46 : 0xd5cdc0;
+        const fillAlpha = theme === 'dark' ? 0.42 : theme === 'mid' ? 0.28 : 0.38;
         const borderColor =
-          theme === 'dark' ? 0x94a3b8 : theme === 'mid' ? 0xf5efe6 : 0x6b6359;
-        const borderAlpha = theme === 'dark' ? 0.22 : 0.28;
+          theme === 'dark' ? 0x94a3b8 : theme === 'mid' ? 0xf5efe6 : 0x5e564d;
+        const borderAlpha = theme === 'dark' ? 0.4 : theme === 'mid' ? 0.44 : 0.4;
+        const tickColor =
+          theme === 'dark' ? 0xe2e8f0 : theme === 'mid' ? 0xfffaf2 : 0x3d362e;
+        const tickAlpha = theme === 'dark' ? 0.66 : theme === 'mid' ? 0.72 : 0.64;
 
         boardGuideGfx.roundRect(
           -pad,
@@ -373,10 +398,15 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         boardGuideGfx.fill({ color: fillColor, alpha: fillAlpha });
         boardGuideGfx.stroke({ color: borderColor, alpha: borderAlpha, width: 2 });
 
-        // Inner corner ticks showing exact target photo frame
-        const tick = Math.min(28, baked.pieceWidth * 0.45);
+        // Subtle inner target photo frame outline
         const bw = baked.boardWidth;
         const bh = baked.boardHeight;
+        boardGuideGfx
+          .rect(0, 0, bw, bh)
+          .stroke({ color: borderColor, alpha: borderAlpha * 0.45, width: 1 });
+
+        // Crisp inner corner ticks showing exact target photo frame
+        const tick = Math.min(30, baked.pieceWidth * 0.48);
         boardGuideGfx
           .moveTo(0, tick)
           .lineTo(0, 0)
@@ -390,14 +420,20 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           .moveTo(tick, bh)
           .lineTo(0, bh)
           .lineTo(0, bh - tick)
-          .stroke({ color: borderColor, alpha: borderAlpha * 1.4, width: 2 });
+          .stroke({ color: tickColor, alpha: tickAlpha, width: 2.25 });
       };
       drawBoardGuide(matThemeRef.current);
 
       // Instantiate board pieces using Tier 2 full-resolution GPU Mesh + Mask/Bevel shader!
+      // Only enable custom GLSL shader meshes when WebGL is active (Canvas2D fallback uses Sprites).
+      const isWebGLRenderer = app.renderer.type === RendererType.WEBGL;
       const useTier2Gpu = Boolean(
-        fullPhotoTexture && baked.maskAtlases.length > 0 && baked.maskFrames.length === baked.frames.length
+        isWebGLRenderer &&
+          fullPhotoTexture &&
+          baked.maskAtlases.length > 0 &&
+          baked.maskFrames.length === baked.frames.length
       );
+      const basePieceScale = useTier2Gpu ? 1 : 1 / baked.spriteScale;
 
       if (useTier2Gpu && fullPhotoTexture) {
         for (const maskBitmap of baked.maskAtlases) {
@@ -442,7 +478,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           visuals.set(mFrame.pieceId, { id: mFrame.pieceId, sprite: pieceMesh, shadow });
         }
       } else {
-        // Defensive fallback if full-res photo texture could not be decoded
+        // Defensive fallback if full-res photo texture could not be decoded or Canvas2D renderer is active
         for (const bitmap of baked.atlases) {
           const source = new ImageSource({
             resource: bitmap,
@@ -1463,7 +1499,8 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           introPhaseSprite.height = baked.boardHeight;
           introContainer.addChild(introPhaseSprite);
 
-          // Render crisp cut lines onto an offscreen canvas texture
+          // Render crisp dual-pass cut lines (subtle dark groove + warm ivory highlight)
+          // so puzzle piece outlines stand out clearly over both bright and dark photo areas
           const cutCanvas = document.createElement('canvas');
           const scaleCut = Math.min(1, 1400 / Math.max(baked.boardWidth, baked.boardHeight));
           cutCanvas.width = Math.max(64, Math.round(baked.boardWidth * scaleCut));
@@ -1475,14 +1512,19 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               settingsRef.current.cols,
               settingsRef.current.seed
             );
-            cCtx.strokeStyle = 'rgba(255, 250, 240, 0.85)';
-            cCtx.lineWidth = Math.max(1.25, 2 * scaleCut);
-            drawAllCutLines(
-              cCtx,
-              graph,
-              baked.pieceWidth * scaleCut,
-              baked.pieceHeight * scaleCut
-            );
+            const cellW = baked.pieceWidth * scaleCut;
+            const cellH = baked.pieceHeight * scaleCut;
+
+            cCtx.lineCap = 'round';
+            cCtx.lineJoin = 'round';
+            cCtx.strokeStyle = 'rgba(12, 14, 18, 0.58)';
+            cCtx.lineWidth = Math.max(2.2, 3.4 * scaleCut);
+            drawAllCutLines(cCtx, graph, cellW, cellH);
+
+            cCtx.strokeStyle = 'rgba(255, 250, 240, 0.94)';
+            cCtx.lineWidth = Math.max(1.25, 1.85 * scaleCut);
+            drawAllCutLines(cCtx, graph, cellW, cellH);
+
             const cutSrc = new ImageSource({ resource: cutCanvas, scaleMode: 'linear' });
             cutLinesTexture = new Texture({ source: cutSrc });
             introCutSprite = new Sprite(cutLinesTexture);
@@ -1521,6 +1563,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         }
       }
 
+      // Paint first frame immediately (board outline + intro photo)
+      app.render();
+
       // --- 60 FPS Animation Ticker ---
       app.ticker.add(() => {
         const now = performance.now();
@@ -1550,6 +1595,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
                 if (!vis) continue;
                 vis.sprite.visible = true;
                 vis.sprite.alpha = 1;
+                vis.sprite.scale.set(basePieceScale);
                 if (vis.sprite.parent !== looseLayer) looseLayer.addChild(vis.sprite);
               }
             }
@@ -1566,7 +1612,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               vis.sprite.rotation = item.endRot * e;
               if (item.goesToTray) {
                 vis.sprite.alpha = Math.max(0, 1 - Math.max(0, (t - 0.55) / 0.45));
-                const s = (1 / baked.spriteScale) * (1 - 0.35 * e);
+                const s = basePieceScale * (1 - 0.35 * e);
                 vis.sprite.scale.set(s);
               }
             }
@@ -1578,7 +1624,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
             looseLayer.visible = true;
             for (const vis of visuals.values()) {
               vis.sprite.alpha = 1;
-              vis.sprite.scale.set(1 / baked.spriteScale);
+              vis.sprite.scale.set(basePieceScale);
             }
             syncBoardSprites(null);
             callbacksRef.current.onIntroFinished();
@@ -1683,7 +1729,30 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       }
     };
 
-    void initBoard();
+    initBoard().catch((err) => {
+      if (destroyed) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isChunkMismatch =
+        /importing a module script failed|failed to fetch dynamically imported module|loading chunk|mime type/i.test(
+          msg
+        );
+
+      if (isChunkMismatch) {
+        const key = 'tessera_board_chunk_reload_at';
+        try {
+          const last = Number(sessionStorage.getItem(key) || '0');
+          if (Date.now() - last > 15_000) {
+            sessionStorage.setItem(key, String(Date.now()));
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // fall through to inline prompt
+        }
+      }
+
+      setBoardError('The puzzle board could not finish loading. Reload to refresh the latest version.');
+    });
 
     return () => {
       destroyed = true;
@@ -1710,7 +1779,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       cutLinesTexture?.destroy(true);
 
       try {
-        app.destroy(true, { children: true, texture: true, textureSource: true });
+        activeApp?.destroy(true, { children: true, texture: true, textureSource: true });
       } catch {
         // App may not have finished init if unmounted immediately
       }
@@ -1723,6 +1792,45 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       id="puzzle-board-canvas-host"
       className={`board-canvas-host mat-theme-${matTheme}`}
       aria-label="Interactive jigsaw puzzle board"
-    />
+    >
+      {boardError && (
+        <div
+          role="alert"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'grid',
+            placeItems: 'center',
+            padding: '24px',
+            pointerEvents: 'auto',
+          }}
+        >
+          <div
+            style={{
+              maxWidth: '340px',
+              padding: '18px 20px',
+              borderRadius: '14px',
+              background: 'rgba(18, 25, 38, 0.94)',
+              border: '1px solid rgba(255, 255, 255, 0.16)',
+              color: '#f8fafc',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+              alignItems: 'center',
+            }}
+          >
+            <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.45 }}>{boardError}</p>
+            <button
+              type="button"
+              className="btn-primary-warm"
+              onClick={() => window.location.reload()}
+            >
+              Reload App
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 });
