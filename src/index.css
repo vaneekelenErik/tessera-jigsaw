@@ -2236,7 +2236,7 @@ input {
   font-size: 0.74rem;
   font-weight: 700;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -2400,7 +2400,7 @@ input {
   font-size: 0.74rem;
   font-weight: 650;
   padding: 5px 11px;
-  border-radius: 999px;
+  border-radius: 8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -2526,7 +2526,7 @@ input {
   gap: 7px;
   height: 38px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: 11px;
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--ink-primary);
@@ -2554,7 +2554,7 @@ input {
   gap: 8px;
   height: 38px;
   padding: 3px 6px 3px 5px;
-  border-radius: 999px;
+  border-radius: 11px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   box-shadow: var(--shadow-sm);
@@ -2594,7 +2594,7 @@ input {
   color: var(--ink-muted);
   width: 28px;
   height: 28px;
-  border-radius: 999px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -2633,8 +2633,8 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  padding: 5px 11px;
+  border-radius: 8px;
   background: var(--accent-warm);
   color: #fffdf9;
   font-size: 0.78rem;
@@ -2652,7 +2652,7 @@ input {
   color: var(--ink-secondary);
   width: 26px;
   height: 26px;
-  border-radius: 999px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -2697,7 +2697,7 @@ input {
   font-size: 0.68rem;
   font-weight: 650;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -2728,7 +2728,7 @@ input {
   font-size: 0.88rem;
   font-weight: 650;
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: 11px;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease;
 }
@@ -3251,7 +3251,7 @@ input {
   width: 100%;
   height: 46px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: 11px;
   border: 1px solid #747775;
   background: #ffffff;
   color: #1f1f1f;
