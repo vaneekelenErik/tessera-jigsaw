@@ -382,16 +382,41 @@ export function runAdaptiveColorSort(params: {
 
   clusterGroups.sort((x, y) => x.hueKey - y.hueKey);
 
-  // Ensure unique readable labels
-  const usedNames = new Map<string, number>();
+  // Assign natural, distinct human labels — never append raw "2" / "3" suffixes
+  const baseNames = clusterGroups.map((grp) => nameOklabColor(...grp.centroid));
+  const indicesByBase = new Map<string, number[]>();
+  baseNames.forEach((name, idx) => {
+    const arr = indicesByBase.get(name) ?? [];
+    arr.push(idx);
+    indicesByBase.set(name, arr);
+  });
+
+  const resolvedLabels = baseNames.slice();
+  const stripLeadingTone = (name: string) =>
+    name.replace(/^(Pale|Soft|Warm|Cool|Rich|Deep|Light|Dark|Mist|Sunlit)\s+/i, '');
+
+  for (const [base, idxs] of indicesByBase.entries()) {
+    if (idxs.length <= 1) continue;
+    // Sort lightest -> darkest by OKLab L
+    const ordered = idxs.slice().sort((i, j) => clusterGroups[j].centroid[0] - clusterGroups[i].centroid[0]);
+    const core = stripLeadingTone(base);
+    const prefixes =
+      ordered.length === 2
+        ? ['Light', 'Deep']
+        : ordered.length === 3
+          ? ['Light', 'Mid', 'Dark']
+          : ['Pale', 'Light', 'Mid', 'Deep', 'Dark'];
+
+    ordered.forEach((grpIdx, rank) => {
+      const prefix = prefixes[rank] ?? `Tone ${rank + 1}`;
+      resolvedLabels[grpIdx] = `${prefix} ${core}`;
+    });
+  }
 
   clusterGroups.forEach((grp, idx) => {
     const [L, a, b] = grp.centroid;
     const hexColor = oklabToHex(L, a, b);
-    const baseName = nameOklabColor(L, a, b);
-    const seen = (usedNames.get(baseName) ?? 0) + 1;
-    usedNames.set(baseName, seen);
-    const label = seen === 1 ? baseName : `${baseName} ${seen}`;
+    const label = resolvedLabels[idx];
 
     const trayId = `${trayIdPrefix}-color-${idx}`;
     trays.push({

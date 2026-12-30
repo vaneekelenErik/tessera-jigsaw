@@ -315,7 +315,7 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
     }
   }
 
-  onProgress?.('atlasing', 82, `Packing ${atlasSurfaces.length} WebGL texture ${atlasSurfaces.length === 1 ? 'atlas' : 'atlases'}…`);
+  onProgress?.('atlasing', 82, 'Preparing puzzle board…');
 
   const atlases: ImageBitmap[] = [];
   for (const surface of atlasSurfaces) {
@@ -326,7 +326,7 @@ export async function bakePuzzleAtlases(options: BakeOptions): Promise<BakedPuzz
   let autoTrayAssignments;
 
   if (runAutoSort) {
-    onProgress?.('clustering', 92, 'Grouping pieces with OKLab color analysis…');
+    onProgress?.('clustering', 92, 'Sorting pieces by color…');
     const featureMap = new Map<number, PieceColorFeature>();
     for (const f of colorFeatures) featureMap.set(f.pieceId, f);
 

@@ -72,7 +72,7 @@ export function App() {
 
   const handleStartNewPuzzle = async (config: NewPuzzleLaunchConfig) => {
     setIsBusy(true);
-    setProgressInfo({ percent: 4, message: 'Starting Web Worker slicer…' });
+    setProgressInfo({ percent: 4, message: 'Preparing your puzzle…' });
 
     try {
       const id = `puz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -136,7 +136,7 @@ export function App() {
 
   const handleResumePuzzle = async (puzzleId: string) => {
     setIsBusy(true);
-    setProgressInfo({ percent: 8, message: 'Loading saved puzzle from IndexedDB…' });
+    setProgressInfo({ percent: 8, message: 'Opening saved puzzle…' });
 
     try {
       const [asset, savedState] = await Promise.all([

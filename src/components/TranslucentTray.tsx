@@ -651,13 +651,6 @@ export function TranslucentTray({
               ) : (
                 activeTray && (
                   <div className="tray-active-heading">
-                    <span
-                      className="tray-swatch tray-swatch-lg"
-                      style={{ backgroundColor: activeTray.hexColor || '#8d8478' }}
-                    >
-                      <TrayIcon iconId={activeTray.iconId} size={13} className="tray-swatch-icon" />
-                    </span>
-                    <span className="tray-active-name">{activeTray.label}</span>
                     <span className="tray-active-meta">
                       {activePieces.length} {activePieces.length === 1 ? 'piece' : 'pieces'}
                     </span>
@@ -672,7 +665,7 @@ export function TranslucentTray({
                 id="btn-quicksort-toggle"
                 className={`tray-pill-btn${quickSortMode ? ' is-active' : ''}`}
                 onClick={toggleQuickSort}
-                title="Quick-Sort: pick a destination tray and tap pieces to move them fast"
+                title="Pick a destination tray, then tap pieces to sort them quickly"
               >
                 <Zap size={13} />
                 <span>Quick-Sort</span>
@@ -684,8 +677,8 @@ export function TranslucentTray({
                   id="btn-tray-options-menu"
                   className="tray-icon-btn"
                   onClick={() => setShowTrayMenu((v) => !v)}
-                  title="Tray actions & mid-game sorting assist"
-                  aria-label="Tray actions and sorting assist"
+                  title="Tray options"
+                  aria-label="Tray options"
                 >
                   <MoreHorizontal size={16} />
                 </button>
@@ -702,7 +695,7 @@ export function TranslucentTray({
                       }}
                     >
                       <Pencil size={14} />
-                      <span>Rename "{activeTray.label}"</span>
+                      <span>Rename &ldquo;{activeTray.label}&rdquo;</span>
                     </button>
 
                     {otherTraysForMerge.length > 0 && (
@@ -729,7 +722,7 @@ export function TranslucentTray({
                         }}
                       >
                         <Trash2 size={14} />
-                        <span>Delete tray (return to Unsorted)</span>
+                        <span>Delete tray</span>
                       </button>
                     )}
 
@@ -747,17 +740,17 @@ export function TranslucentTray({
                           }}
                         >
                           <Inbox size={14} />
-                          <span>Return loose board pieces ({looseBoardCount})</span>
+                          <span>Put back loose pieces ({looseBoardCount})</span>
                         </button>
                       </>
                     )}
 
-                    {/* Mid-Game Flexibility (PRD 3.2): Never alters custom trays or board pieces */}
+                    {/* On-demand sorting for Unsorted pool only */}
                     {unsortedCount > 0 && (
                       <>
                         <div className="tray-menu-divider" />
                         <div className="tray-menu-section-title">
-                          Mid-Game Assist (Unsorted only · {unsortedCount})
+                          Unsorted pieces ({unsortedCount})
                         </div>
                         <button
                           type="button"
@@ -769,7 +762,7 @@ export function TranslucentTray({
                           }}
                         >
                           <Wand2 size={14} />
-                          <span>Auto-Sort Unsorted Pieces</span>
+                          <span>Sort by color</span>
                         </button>
                         {unsortedEdgeCount > 0 && (
                           <button
@@ -782,7 +775,7 @@ export function TranslucentTray({
                             }}
                           >
                             <Frame size={14} />
-                            <span>Extract Remaining Edges ({unsortedEdgeCount})</span>
+                            <span>Separate edge pieces ({unsortedEdgeCount})</span>
                           </button>
                         )}
                       </>
@@ -798,7 +791,7 @@ export function TranslucentTray({
             <div className="quicksort-banner">
               <div className="quicksort-banner-top">
                 <span className="quicksort-label">
-                  <Zap size={13} /> Tap pieces below to zip into:
+                  <Zap size={13} /> Tap pieces to move to:
                 </span>
                 <button
                   type="button"
@@ -848,7 +841,7 @@ export function TranslucentTray({
                   type="text"
                   id="input-new-tray-name"
                   className="new-tray-input"
-                  placeholder="Tray name (e.g., Roof, Sky, Trees…)"
+                  placeholder="Tray name (e.g. Sky, Roof, Trees…)"
                   value={newTrayLabel}
                   onChange={(e) => setNewTrayLabel(e.target.value)}
                   maxLength={28}
@@ -879,7 +872,7 @@ export function TranslucentTray({
                     />
                   ))}
                 </div>
-                <div className="icon-picker-row" aria-label="Tray symbol (accessibility)">
+                <div className="icon-picker-row" aria-label="Tray symbol">
                   {TRAY_ICON_IDS.slice(0, 8).map((iconId) => (
                     <button
                       key={iconId}
@@ -899,7 +892,7 @@ export function TranslucentTray({
           {/* Merge Tray Selector */}
           {mergeSourceId && activeTray && (
             <div className="merge-tray-bar">
-              <span>Merge "{activeTray.label}" into:</span>
+              <span>Merge &ldquo;{activeTray.label}&rdquo; into:</span>
               <div className="quicksort-dest-list">
                 {otherTraysForMerge.map((target) => (
                   <button
@@ -943,8 +936,8 @@ export function TranslucentTray({
                 <Sparkles size={18} />
                 <span>
                   {totalRemainingInTrays === 0
-                    ? 'All pieces are on the board!'
-                    : 'No pieces left in this tray.'}
+                    ? 'All pieces are on the board'
+                    : 'This tray is empty'}
                 </span>
               </div>
             ) : (
@@ -982,13 +975,16 @@ export function TranslucentTray({
             )}
           </div>
 
-          <div className="tray-footer-hint">
-            {quickSortMode
-              ? 'Tap any piece to file it into the selected tray.'
-              : tapToPlaceMode
-                ? 'Tap-to-Place active: tap a piece, then tap anywhere on the board.'
-                : 'Drag a piece onto another tray tab to sort, drag out onto the board, or tap to place.'}
-          </div>
+          {/* Progressively disclosed footer hint: only shown during onboarding (0 pieces placed) or active modes */}
+          {(quickSortMode || tapToPlaceMode || totalRemainingInTrays === pieces.length) && (
+            <div className="tray-footer-hint">
+              {quickSortMode
+                ? 'Tap pieces to move them into the selected tray.'
+                : tapToPlaceMode
+                  ? 'Tap a piece, then tap anywhere on the board to place it.'
+                  : 'Drag down onto the board, drag onto a tab to sort, or tap to place.'}
+            </div>
+          )}
         </div>
       )}
 

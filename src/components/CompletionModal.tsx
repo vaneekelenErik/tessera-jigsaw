@@ -60,7 +60,7 @@ export function CompletionModal({
 
         <h2 className="completion-title">{title}</h2>
         <p className="completion-subtitle">
-          Every seam has settled into place. Enjoy the finished photograph.
+          All {totalPieces} pieces connected.
         </p>
 
         <div className="completion-stats">
@@ -73,7 +73,7 @@ export function CompletionModal({
             <Grid3x3 size={16} />
             <span className="stat-val">{totalPieces}</span>
             <span className="stat-lbl">
-              {cols}×{rows} · {rotationEnabled ? '90° Rot' : 'Upright'}
+              {cols}×{rows} · {rotationEnabled ? '90° Rotation' : 'Upright'}
             </span>
           </div>
         </div>

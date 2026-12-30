@@ -5,8 +5,10 @@ import {
   Inbox,
   Maximize,
   Minus,
+  PanelRight,
+  PanelTop,
   Plus,
-  RotateCw,
+  SlidersHorizontal,
   Sparkles,
   Undo2,
   Volume2,
@@ -62,6 +64,7 @@ export function PuzzleWorkspace({
   const [boardDragOverTray, setBoardDragOverTray] = useState<BoardDragOverTrayInfo | null>(null);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [toastState, setToastState] = useState<{ message: string; canUndo?: boolean } | null>(null);
+  const [tableSettingsOpen, setTableSettingsOpen] = useState(false);
 
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -69,12 +72,32 @@ export function PuzzleWorkspace({
   const [dockMode, setDockMode] = useState<TrayDockMode>('top');
 
   const boardRef = useRef<PixiBoardHandle | null>(null);
+  const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<PuzzleState>(puzzleState);
   stateRef.current = puzzleState;
 
   const saverRef = useRef(createDebouncedStateSaver(350));
   const toastTimerRef = useRef<number | null>(null);
   const undoReturnSnapshotRef = useRef<PieceState[] | null>(null);
+
+  // Close Table Settings popover on outside click or Escape
+  useEffect(() => {
+    if (!tableSettingsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (settingsAnchorRef.current && !settingsAnchorRef.current.contains(e.target as Node)) {
+        setTableSettingsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTableSettingsOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tableSettingsOpen]);
 
   const showToast = useCallback((msg: string, options?: { canUndo?: boolean; durationMs?: number }) => {
     const canUndo = Boolean(options?.canUndo);
@@ -542,7 +565,7 @@ export function PuzzleWorkspace({
     audioEngine.playQuickSortZip();
     const n = looseIds.size;
     showToast(
-      `Returned ${n} loose ${n === 1 ? 'piece' : 'pieces'} to ${n === 1 ? 'its tray' : 'their trays'}`,
+      `Put ${n} ${n === 1 ? 'piece' : 'pieces'} back in ${n === 1 ? 'its tray' : 'their trays'}`,
       { canUndo: true }
     );
   }, [commitState, showToast]);
@@ -559,7 +582,7 @@ export function PuzzleWorkspace({
       true
     );
     audioEngine.playPlaceOnTable();
-    showToast('Restored loose pieces onto the board');
+    showToast('Restored pieces to the board');
   }, [commitState, showToast]);
 
   const handleMatThemeChange = (matTheme: MatTheme) => {
@@ -644,7 +667,7 @@ export function PuzzleWorkspace({
           clientX={boardDragOverTray.clientX}
           clientY={boardDragOverTray.clientY}
           targetLabel={boardDragOverTray.zone === 'tab' ? hoveredTrayLabel : null}
-          hintLabel={boardDragOverTray.isCluster ? 'Joined clusters stay on the board' : null}
+          hintLabel={boardDragOverTray.isCluster ? 'Joined pieces stay on the board' : null}
         />
       )}
 
@@ -652,7 +675,7 @@ export function PuzzleWorkspace({
       {selectedTapPieceId !== null && !puzzleState.completed && (
         <div className="tap-place-banner" role="status">
           <Hand size={15} />
-          <span>Tap anywhere on the board to place Piece #{selectedTapPieceId + 1}</span>
+          <span>Tap the board to place this piece</span>
           <button
             type="button"
             className="tray-mini-btn"
@@ -687,7 +710,7 @@ export function PuzzleWorkspace({
         </div>
       )}
 
-      {/* Bottom Floating Cozy HUD Bar */}
+      {/* Bottom Floating Cozy HUD Bar — Progressively Disclosed */}
       <div className="workspace-bottom-hud">
         {/* Left: Back + Title + Progress + Timer */}
         <div className="hud-cluster">
@@ -696,8 +719,8 @@ export function PuzzleWorkspace({
             id="btn-back-to-studio"
             className="hud-icon-btn"
             onClick={handleBack}
-            title="Back to My Puzzles & Studio"
-            aria-label="Back to My Puzzles and Studio"
+            title="Back to My Puzzles"
+            aria-label="Back to My Puzzles"
           >
             <ArrowLeft size={17} />
           </button>
@@ -711,96 +734,8 @@ export function PuzzleWorkspace({
           </div>
         </div>
 
-        {/* Center: Ergonomic Board Controls */}
+        {/* Center: Calm Active Play Controls + Progressive Loose-Piece Tools + Table Popover */}
         <div className="hud-cluster hud-controls">
-          {/* Board Mat Theme Switcher (Dark Slate / Mid Neutral / Light Felt) */}
-          <div className="mat-theme-switcher" role="group" aria-label="Board mat theme">
-            {(['dark', 'mid', 'light'] as MatTheme[]).map((theme) => (
-              <button
-                key={theme}
-                type="button"
-                id={`btn-mat-${theme}`}
-                className={`mat-swatch-btn mat-swatch-${theme}${puzzleState.settings.matTheme === theme ? ' is-active' : ''}`}
-                onClick={() => handleMatThemeChange(theme)}
-                title={
-                  theme === 'dark'
-                    ? 'Dark Slate mat'
-                    : theme === 'mid'
-                      ? 'Mid Neutral felt'
-                      : 'Light Felt mat'
-                }
-                aria-label={`${theme} board mat`}
-              />
-            ))}
-          </div>
-
-          <span className="hud-divider" />
-
-          <button
-            type="button"
-            id="btn-tap-to-place-mode"
-            className={`hud-pill-btn${tapToPlaceMode ? ' is-active' : ''}`}
-            onClick={() => {
-              const next = !tapToPlaceMode;
-              setTapToPlaceMode(next);
-              if (!next) setSelectedTapPieceId(null);
-              showToast(next ? 'Tap-to-Place mode enabled' : 'Direct drag mode active');
-            }}
-            title="Accessibility: Tap piece in tray, then tap board to place"
-          >
-            <Hand size={14} />
-            <span className="hide-xs">Tap-Place</span>
-          </button>
-
-          {puzzleState.settings.rotationEnabled && (
-            <button
-              type="button"
-              id="btn-rotate-piece"
-              className="hud-icon-btn"
-              onClick={() => boardRef.current?.rotateActiveOrHovered()}
-              title="Rotate piece 90° (or tap piece / press R)"
-              aria-label="Rotate piece 90 degrees"
-            >
-              <RotateCw size={15} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            id="btn-tidy-loose"
-            className="hud-pill-btn"
-            onClick={() => {
-              boardRef.current?.tidyLoosePieces();
-              showToast('Tidied loose pieces outward');
-            }}
-            title="Gently push loose pieces out from underneath clusters"
-          >
-            <Sparkles size={14} />
-            <span className="hide-xs">Tidy</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-return-loose-to-trays"
-            className="hud-pill-btn"
-            disabled={looseBoardCount === 0 || puzzleState.completed}
-            onClick={handleReturnLooseToTrays}
-            title={
-              looseBoardCount > 0
-                ? `Auto-return ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back to their trays (keeps snapped clusters)`
-                : 'No loose pieces on the board to put back'
-            }
-            aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
-          >
-            <Inbox size={14} />
-            <span className="hide-xs">Put Back</span>
-            {looseBoardCount > 0 && (
-              <span className="hud-count-badge">{looseBoardCount}</span>
-            )}
-          </button>
-
-          <span className="hud-divider hide-xs" />
-
           <div className="hud-zoom-group">
             <button
               type="button"
@@ -816,7 +751,7 @@ export function PuzzleWorkspace({
               id="btn-fit-screen"
               className="hud-zoom-readout mono-num"
               onClick={() => boardRef.current?.fitToScreen()}
-              title="Fit puzzle to screen (0 or F)"
+              title="Fit board to screen (0 or F)"
             >
               <Maximize size={12} />
               <span>{zoomPercent}%</span>
@@ -832,16 +767,174 @@ export function PuzzleWorkspace({
             </button>
           </div>
 
-          <button
-            type="button"
-            id="btn-sound-toggle"
-            className="hud-icon-btn"
-            onClick={toggleMute}
-            title={muted ? 'Unmute tactile audio' : 'Mute tactile audio'}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          >
-            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
+          {/* Progressively disclosed: only shown when loose unattached pieces are sitting on the board */}
+          {looseBoardCount > 0 && !puzzleState.completed && (
+            <>
+              <span className="hud-divider" />
+              <button
+                type="button"
+                id="btn-tidy-loose"
+                className="hud-pill-btn"
+                onClick={() => {
+                  boardRef.current?.tidyLoosePieces();
+                  showToast('Spread loose pieces around the edges');
+                }}
+                title="Push loose pieces clear of connected sections"
+              >
+                <Sparkles size={14} />
+                <span className="hide-xs">Tidy</span>
+              </button>
+
+              <button
+                type="button"
+                id="btn-return-loose-to-trays"
+                className="hud-pill-btn"
+                onClick={handleReturnLooseToTrays}
+                title={`Put ${looseBoardCount} loose ${looseBoardCount === 1 ? 'piece' : 'pieces'} back in ${looseBoardCount === 1 ? 'its tray' : 'their trays'} (keeps joined sections)`}
+                aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
+              >
+                <Inbox size={14} />
+                <span className="hide-xs">Put Back</span>
+                <span className="hud-count-badge">{looseBoardCount}</span>
+              </button>
+            </>
+          )}
+
+          {/* Active Tap-to-Place indicator so player can exit in 1 click */}
+          {tapToPlaceMode && !puzzleState.completed && (
+            <>
+              <span className="hud-divider" />
+              <button
+                type="button"
+                id="btn-tap-to-place-active-pill"
+                className="hud-pill-btn is-active"
+                onClick={() => {
+                  setTapToPlaceMode(false);
+                  setSelectedTapPieceId(null);
+                  showToast('Switched to direct drag');
+                }}
+                title="Tap-to-Place mode is on — click to switch back to direct drag"
+              >
+                <Hand size={14} />
+                <span className="hide-xs">Tap-Place</span>
+                <X size={12} />
+              </button>
+            </>
+          )}
+
+          <span className="hud-divider" />
+
+          {/* Table Preferences Popover (Mat, Sound, Tap-to-Place, Tray Position) */}
+          <div ref={settingsAnchorRef} className="table-settings-anchor">
+            <button
+              type="button"
+              id="btn-table-settings"
+              className={`hud-pill-btn${tableSettingsOpen ? ' is-active' : ''}`}
+              aria-expanded={tableSettingsOpen}
+              aria-haspopup="dialog"
+              onClick={() => setTableSettingsOpen((v) => !v)}
+              title="Table settings (mat color, sound, placement mode)"
+            >
+              <SlidersHorizontal size={14} />
+              <span className="hide-xs">Table</span>
+            </button>
+
+            {tableSettingsOpen && (
+              <div
+                id="table-settings-popover"
+                className="table-settings-popover"
+                role="dialog"
+                aria-label="Table settings"
+              >
+                <div className="table-pref-group">
+                  <span className="table-pref-label">Table mat</span>
+                  <div className="table-pref-mats" role="group" aria-label="Table mat theme">
+                    {(
+                      [
+                        { id: 'dark', label: 'Dark' },
+                        { id: 'mid', label: 'Neutral' },
+                        { id: 'light', label: 'Light' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        id={`btn-mat-${m.id}`}
+                        className={`table-pref-chip${puzzleState.settings.matTheme === m.id ? ' is-active' : ''}`}
+                        onClick={() => handleMatThemeChange(m.id)}
+                      >
+                        <span className={`mat-dot mat-swatch-${m.id}`} />
+                        <span>{m.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="table-pref-row">
+                  <div className="table-pref-text">
+                    <span className="table-pref-label">Tap-to-Place</span>
+                    <span className="table-pref-sub">Tap piece, then tap board</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-tap-to-place-mode"
+                    className={`table-pref-toggle${tapToPlaceMode ? ' is-on' : ''}`}
+                    role="switch"
+                    aria-checked={tapToPlaceMode}
+                    onClick={() => {
+                      const next = !tapToPlaceMode;
+                      setTapToPlaceMode(next);
+                      if (!next) setSelectedTapPieceId(null);
+                    }}
+                  >
+                    {tapToPlaceMode ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <div className="table-pref-row">
+                  <div className="table-pref-text">
+                    <span className="table-pref-label">Sound &amp; haptics</span>
+                    <span className="table-pref-sub">Snap clicks &amp; cues</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-sound-toggle"
+                    className={`table-pref-toggle${!muted ? ' is-on' : ''}`}
+                    role="switch"
+                    aria-checked={!muted}
+                    onClick={toggleMute}
+                  >
+                    {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                    <span>{muted ? 'Off' : 'On'}</span>
+                  </button>
+                </div>
+
+                {canSideDock && (
+                  <div className="table-pref-row">
+                    <div className="table-pref-text">
+                      <span className="table-pref-label">Tray layout</span>
+                      <span className="table-pref-sub">Top drawer or side rail</span>
+                    </div>
+                    <button
+                      type="button"
+                      id="btn-dock-mode-toggle"
+                      className="table-pref-toggle"
+                      onClick={() => setDockMode((m) => (m === 'top' ? 'right' : 'top'))}
+                    >
+                      {dockMode === 'top' ? <PanelTop size={13} /> : <PanelRight size={13} />}
+                      <span>{dockMode === 'top' ? 'Top' : 'Side'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {puzzleState.settings.rotationEnabled && (
+                  <div className="table-pref-shortcut-note">
+                    Tap a piece or press <kbd>R</kbd> to rotate 90°.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right: Reference Image Peek Corner Thumbnail */}

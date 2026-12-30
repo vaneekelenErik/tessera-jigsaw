@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crop,
   FolderOpen,
@@ -113,6 +115,7 @@ export function StudioView({
   const [edgeDetection, setEdgeDetection] = useState<EdgeDetectionMode>('corners_and_edges');
   const [initialPlacement, setInitialPlacement] = useState<InitialPlacementMode>('tray');
   const [matTheme, setMatTheme] = useState<MatTheme>('dark');
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -126,7 +129,7 @@ export function StudioView({
 
   const loadImageSource = async (blob: File | Blob, labelHint?: string, recommendedPieces?: number) => {
     setUploadError(null);
-    setIngestingLabel('Preparing photo (EXIF & sRGB color check)…');
+    setIngestingLabel('Preparing photo…');
     try {
       const processed = await ingestImageBlob(blob, labelHint);
       setSourceBlob(processed.blob);
@@ -211,7 +214,7 @@ export function StudioView({
 
     // Apply crop cleanly if user picked a crop framing
     if (activeCropRect) {
-      setIngestingLabel('Applying crop framing…');
+      setIngestingLabel('Cropping photo…');
       try {
         const cropped = await ingestImageBlob(sourceBlob, titleDraft || ingested.title, activeCropRect);
         finalBlob = cropped.blob;
@@ -241,6 +244,15 @@ export function StudioView({
     });
   };
 
+  const edgeSummaryLabel =
+    edgeDetection === 'corners_and_edges'
+      ? 'Corners + Edges'
+      : edgeDetection === 'edges'
+        ? 'Edges tray'
+        : 'Edges mixed';
+  const matSummaryLabel =
+    matTheme === 'dark' ? 'Dark mat' : matTheme === 'mid' ? 'Neutral mat' : 'Light mat';
+
   return (
     <div className="studio-page">
       {/* Top Editorial Header */}
@@ -251,7 +263,7 @@ export function StudioView({
           </div>
           <div>
             <h1 className="studio-wordmark">Tessera</h1>
-            <p className="studio-tagline">Private, 60 FPS photo jigsaw studio — 100% on your device</p>
+            <p className="studio-tagline">Private photo jigsaw puzzles — stored only on your device</p>
           </div>
         </div>
 
@@ -319,10 +331,9 @@ export function StudioView({
                   <div className="upload-icon-circle">
                     <Upload size={26} />
                   </div>
-                  <h2 className="upload-heading">Drop any personal photo here</h2>
+                  <h2 className="upload-heading">Drop a photo to start</h2>
                   <p className="upload-sub">
-                    Supports JPEG, PNG, WebP, and iPhone HEIC. Auto-orients EXIF and keeps your
-                    photos strictly private on this device.
+                    JPEG, PNG, WebP, or iPhone HEIC · Stays private on your device.
                   </p>
                   <span className="btn-primary-warm upload-cta">Choose Photo</span>
                 </div>
@@ -366,7 +377,7 @@ export function StudioView({
                         type="button"
                         className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}`}
                         onClick={() => setShowCropTools((v) => !v)}
-                        title="Optional aspect-ratio crop preview"
+                        title="Crop photo aspect ratio"
                       >
                         <Crop size={14} />
                         <span>Crop</span>
@@ -388,8 +399,8 @@ export function StudioView({
                         <Crop size={14} />
                         <span>
                           {ingested.isExtremeAspect
-                            ? 'Wide or tall image detected — optional crop for balanced pieces:'
-                            : 'Optional aspect crop:'}
+                            ? 'Very wide or tall photo — crop for more even piece shapes:'
+                            : 'Aspect crop:'}
                         </span>
                       </div>
                       <div className="crop-preset-row">
@@ -419,7 +430,7 @@ export function StudioView({
               {/* Curated Sample Gallery */}
               <div className="sample-gallery-block">
                 <div className="section-label-row">
-                  <span className="section-eyebrow">Or start with a studio photograph</span>
+                  <span className="section-eyebrow">Or try a sample photo</span>
                 </div>
                 <div className="sample-grid">
                   {CURATED_SAMPLES.map((sample) => (
@@ -441,12 +452,12 @@ export function StudioView({
               </div>
             </section>
 
-            {/* Right Column: Modular Craft & Difficulty Setup */}
+            {/* Right Column: Primary Puzzle Choices + Progressive Disclosure for Advanced Options */}
             <section className="studio-config-column" aria-label="Puzzle setup controls">
               <div className="config-panel">
                 <div className="config-header">
                   <Sliders size={17} />
-                  <h2>Table Setup</h2>
+                  <h2>Puzzle Setup</h2>
                 </div>
 
                 {/* 1. Piece Count (50 to 800) with exact aspect-matched grid readout */}
@@ -494,10 +505,10 @@ export function StudioView({
                   )}
                 </div>
 
-                {/* 2. Rotation Difficulty */}
+                {/* 2. Piece Orientation */}
                 <div className="config-group">
                   <span className="config-label">
-                    <RotateCw size={14} /> Piece Orientation
+                    <RotateCw size={14} /> Rotation
                   </span>
                   <div className="segmented-two">
                     <button
@@ -506,8 +517,8 @@ export function StudioView({
                       className={`seg-btn${!rotationEnabled ? ' is-active' : ''}`}
                       onClick={() => setRotationEnabled(false)}
                     >
-                      <strong>No Rotation</strong>
-                      <span>Beginner · All upright</span>
+                      <strong>Upright</strong>
+                      <span>No rotation needed</span>
                     </button>
                     <button
                       type="button"
@@ -515,8 +526,8 @@ export function StudioView({
                       className={`seg-btn${rotationEnabled ? ' is-active' : ''}`}
                       onClick={() => setRotationEnabled(true)}
                     >
-                      <strong>90° Rotation</strong>
-                      <span>Classic · Tap or R to turn</span>
+                      <strong>90° Turns</strong>
+                      <span>Tap or press R to turn</span>
                     </button>
                   </div>
                 </div>
@@ -524,7 +535,7 @@ export function StudioView({
                 {/* 3. Modular Sorting Mode */}
                 <div className="config-group">
                   <span className="config-label">
-                    <Sparkles size={14} /> Tray Sorting
+                    <Sparkles size={14} /> Trays
                   </span>
                   <div className="segmented-two">
                     <button
@@ -533,8 +544,8 @@ export function StudioView({
                       className={`seg-btn${sortingMode === 'auto' ? ' is-active' : ''}`}
                       onClick={() => setSortingMode('auto')}
                     >
-                      <strong>Auto Color-Sort</strong>
-                      <span>OKLab palette + Mixed tray</span>
+                      <strong>Auto-Sort</strong>
+                      <span>Grouped by color &amp; detail</span>
                     </button>
                     <button
                       type="button"
@@ -542,14 +553,14 @@ export function StudioView({
                       className={`seg-btn${sortingMode === 'manual' ? ' is-active' : ''}`}
                       onClick={() => setSortingMode('manual')}
                     >
-                      <strong>Manual (DIY Trays)</strong>
-                      <span>Unsorted + Quick-Sort</span>
+                      <strong>Manual</strong>
+                      <span>Sort your own trays</span>
                     </button>
                   </div>
 
                   {sortingMode === 'manual' && (
                     <div className="sub-option-row">
-                      <span className="sub-option-label">Starting placement:</span>
+                      <span className="sub-option-label">Start pieces in:</span>
                       <div className="inline-pills">
                         <button
                           type="button"
@@ -563,73 +574,92 @@ export function StudioView({
                           className={`preset-chip${initialPlacement === 'board_perimeter' ? ' is-active' : ''}`}
                           onClick={() => setInitialPlacement('board_perimeter')}
                         >
-                          Board Perimeter
+                          Around Board
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* 4. Independent Edge & Corner Detection */}
-                <div className="config-group">
-                  <span className="config-label">
-                    <Frame size={14} /> Edge &amp; Corner Detection
-                  </span>
-                  <div className="segmented-three">
-                    <button
-                      type="button"
-                      id="btn-edge-off"
-                      className={`seg-btn${edgeDetection === 'off' ? ' is-active' : ''}`}
-                      onClick={() => setEdgeDetection('off')}
-                    >
-                      <strong>Off</strong>
-                      <span>Purist</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="btn-edge-edges"
-                      className={`seg-btn${edgeDetection === 'edges' ? ' is-active' : ''}`}
-                      onClick={() => setEdgeDetection('edges')}
-                    >
-                      <strong>Edges</strong>
-                      <span>Border tray</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="btn-edge-corners"
-                      className={`seg-btn${edgeDetection === 'corners_and_edges' ? ' is-active' : ''}`}
-                      onClick={() => setEdgeDetection('corners_and_edges')}
-                    >
-                      <strong>Corners + Edges</strong>
-                      <span>Pinned 4 corners</span>
-                    </button>
-                  </div>
-                </div>
+                {/* 4. Progressive Disclosure: Edge/Corner Sorting & Table Mat */}
+                <div className="disclosure-block">
+                  <button
+                    type="button"
+                    id="btn-more-table-options"
+                    className="disclosure-trigger"
+                    aria-expanded={showMoreOptions}
+                    onClick={() => setShowMoreOptions((v) => !v)}
+                  >
+                    <span className="disclosure-title">More options</span>
+                    <span className="disclosure-summary">
+                      {edgeSummaryLabel} · {matSummaryLabel}
+                      {showMoreOptions ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </span>
+                  </button>
 
-                {/* 5. Table Felt Mat Theme */}
-                <div className="config-group">
-                  <span className="config-label">
-                    <Layers size={14} /> Table Mat Surface
-                  </span>
-                  <div className="mat-choice-row">
-                    {(
-                      [
-                        { id: 'dark', label: 'Dark Slate' },
-                        { id: 'mid', label: 'Mid Neutral' },
-                        { id: 'light', label: 'Light Felt' },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`mat-choice-btn${matTheme === m.id ? ' is-active' : ''}`}
-                        onClick={() => setMatTheme(m.id)}
-                      >
-                        <span className={`mat-dot mat-swatch-${m.id}`} />
-                        <span>{m.label}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {showMoreOptions && (
+                    <div className="disclosure-content">
+                      <div className="config-group">
+                        <span className="config-label">
+                          <Frame size={14} /> Edges &amp; Corners
+                        </span>
+                        <div className="segmented-three">
+                          <button
+                            type="button"
+                            id="btn-edge-off"
+                            className={`seg-btn${edgeDetection === 'off' ? ' is-active' : ''}`}
+                            onClick={() => setEdgeDetection('off')}
+                          >
+                            <strong>Off</strong>
+                            <span>Mixed in</span>
+                          </button>
+                          <button
+                            type="button"
+                            id="btn-edge-edges"
+                            className={`seg-btn${edgeDetection === 'edges' ? ' is-active' : ''}`}
+                            onClick={() => setEdgeDetection('edges')}
+                          >
+                            <strong>Edges</strong>
+                            <span>Border tray</span>
+                          </button>
+                          <button
+                            type="button"
+                            id="btn-edge-corners"
+                            className={`seg-btn${edgeDetection === 'corners_and_edges' ? ' is-active' : ''}`}
+                            onClick={() => setEdgeDetection('corners_and_edges')}
+                          >
+                            <strong>Corners + Edges</strong>
+                            <span>Separate corners</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="config-group">
+                        <span className="config-label">
+                          <Layers size={14} /> Table Mat
+                        </span>
+                        <div className="mat-choice-row">
+                          {(
+                            [
+                              { id: 'dark', label: 'Dark Slate' },
+                              { id: 'mid', label: 'Mid Neutral' },
+                              { id: 'light', label: 'Light Felt' },
+                            ] as const
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`mat-choice-btn${matTheme === m.id ? ' is-active' : ''}`}
+                              onClick={() => setMatTheme(m.id)}
+                            >
+                              <span className={`mat-dot mat-swatch-${m.id}`} />
+                              <span>{m.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -642,8 +672,8 @@ export function StudioView({
                   <Play size={18} />
                   <span>
                     {ingested
-                      ? `Slice & Play (${gridInfo.actualCount} pieces)`
-                      : 'Select a photo to begin'}
+                      ? `Start Puzzle · ${gridInfo.actualCount} pieces`
+                      : 'Choose a photo to start'}
                   </span>
                 </button>
               </div>
@@ -655,7 +685,7 @@ export function StudioView({
             <div className="library-header">
               <div>
                 <h2>My Puzzles</h2>
-                <p>All progress is auto-saved offline in your browser&apos;s IndexedDB storage.</p>
+                <p>Saved automatically on this device for offline play.</p>
               </div>
               <button
                 type="button"
@@ -671,7 +701,7 @@ export function StudioView({
               <div className="library-empty">
                 <FolderOpen size={30} />
                 <h3>No saved puzzles yet</h3>
-                <p>Start any photo puzzle and your progress will automatically appear here.</p>
+                <p>Start a puzzle and your progress will appear here automatically.</p>
                 <button
                   type="button"
                   className="btn-primary-warm"
