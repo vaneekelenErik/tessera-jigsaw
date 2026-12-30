@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="28" fill="#1f1c18" />
+  <path
+    d="M32 34h24v12c0 4 8 4 8 10s-8 6-8 10v12H32V34z"
+    fill="#c25e3e"
+  />
+  <path
+    d="M64 34h32v44H72V66c0-4-8-4-8-10s8-6 8-10V34z"
+    fill="#f4efe6"
+    opacity="0.92"
+  />
+  <path
+    d="M32 82h64v14H32V82z"
+    fill="#3d7569"
+  />
+</svg>

@@ -1,0 +1,607 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Hand,
+  Maximize,
+  Minus,
+  Plus,
+  RotateCw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type {
+  BakedPuzzleAtlasResult,
+  MatTheme,
+  PieceColorFeature,
+  PieceState,
+  PuzzleState,
+  Tray,
+  TrayDockMode,
+} from '../types/puzzle';
+import { computeProgressStats } from '../engine/unionFind';
+import { runAdaptiveColorSort } from '../engine/oklab';
+import { audioEngine } from '../engine/audio';
+import { createDebouncedStateSaver } from '../storage/db';
+import { PixiBoard, type PixiBoardHandle } from './PixiBoard';
+import { TranslucentTray } from './TranslucentTray';
+import { ReferencePeek } from './ReferencePeek';
+import { CompletionModal, formatDuration } from './CompletionModal';
+
+interface PuzzleWorkspaceProps {
+  title: string;
+  imageUrl: string;
+  baked: BakedPuzzleAtlasResult;
+  initialState: PuzzleState;
+  onExitToLibrary: () => void;
+  onReplayPuzzle: () => void;
+}
+
+export function PuzzleWorkspace({
+  title,
+  imageUrl,
+  baked,
+  initialState,
+  onExitToLibrary,
+  onReplayPuzzle,
+}: PuzzleWorkspaceProps) {
+  const [puzzleState, setPuzzleState] = useState<PuzzleState>(initialState);
+  const [ghostOpacity, setGhostOpacity] = useState(0);
+  const [muted, setMuted] = useState(() => audioEngine.isMuted());
+  const [tapToPlaceMode, setTapToPlaceMode] = useState(false);
+  const [selectedTapPieceId, setSelectedTapPieceId] = useState<number | null>(null);
+  const [dragHoverTrayId, setDragHoverTrayId] = useState<string | null>(null);
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200
+  );
+  const [dockMode, setDockMode] = useState<TrayDockMode>('top');
+
+  const boardRef = useRef<PixiBoardHandle | null>(null);
+  const stateRef = useRef<PuzzleState>(puzzleState);
+  stateRef.current = puzzleState;
+
+  const saverRef = useRef(createDebouncedStateSaver(350));
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 2400);
+  }, []);
+
+  // Track viewport width to enable side-docking on tablet/desktop landscape (>= 860px)
+  useEffect(() => {
+    const onResize = () => {
+      const w = window.innerWidth;
+      setViewportWidth(w);
+      if (w < 860) setDockMode('top');
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const canSideDock = viewportWidth >= 860;
+
+  // Persist every state change debounced <= 350ms, and flush on unmount/pagehide
+  const commitState = useCallback((updater: (prev: PuzzleState) => PuzzleState) => {
+    setPuzzleState((prev) => {
+      const next = updater(prev);
+      stateRef.current = next;
+      saverRef.current.schedule(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const flushNow = () => {
+      void saverRef.current.flush();
+    };
+    window.addEventListener('pagehide', flushNow);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      flushNow();
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Elapsed timer (pauses when tab hidden or puzzle complete)
+  useEffect(() => {
+    if (puzzleState.completed) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      commitState((prev) =>
+        prev.completed
+          ? prev
+          : { ...prev, elapsedSeconds: prev.elapsedSeconds + 1 }
+      );
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [puzzleState.completed, commitState]);
+
+  const progress = useMemo(
+    () => computeProgressStats(puzzleState.pieces),
+    [puzzleState.pieces]
+  );
+
+  // Board piece mutation handler
+  const handlePiecesMutated = useCallback(
+    (nextPieces: PieceState[], isComplete: boolean) => {
+      commitState((prev) => ({
+        ...prev,
+        pieces: nextPieces,
+        completed: prev.completed || isComplete,
+      }));
+    },
+    [commitState]
+  );
+
+  const handleIntroFinished = useCallback(() => {
+    commitState((prev) => ({ ...prev, hasPlayedIntro: true }));
+  }, [commitState]);
+
+  // Check if a board drag pointer is hovering over a tray tab drop zone
+  const handleCheckTrayDrop = useCallback((clientX: number, clientY: number): string | null => {
+    const els = document.elementsFromPoint(clientX, clientY);
+    for (const el of els) {
+      const tab = (el as HTMLElement).closest?.('[data-tray-drop-id]') as HTMLElement | null;
+      if (tab) {
+        return tab.dataset.trayDropId ?? null;
+      }
+    }
+    return null;
+  }, []);
+
+  const handleReturnPieceToTray = useCallback(
+    (pieceId: number, trayId: string) => {
+      const tray = stateRef.current.trays.find((t) => t.id === trayId);
+      if (tray) showToast(`Returned piece to ${tray.label}`);
+      void pieceId;
+    },
+    [showToast]
+  );
+
+  const handleDragOutPiece = useCallback(
+    (pieceId: number, clientX: number, clientY: number, pointerId: number, pointerType: string) => {
+      setSelectedTapPieceId(null);
+      boardRef.current?.beginExternalPieceDrag(pieceId, clientX, clientY, pointerId, pointerType);
+    },
+    []
+  );
+
+  const handleTapPlaceConsumed = useCallback(() => {
+    setSelectedTapPieceId(null);
+  }, []);
+
+  // Move piece between trays (Quick-Sort)
+  const handleMovePieceToTray = useCallback(
+    (pieceId: number, targetTrayId: string) => {
+      commitState((prev) => ({
+        ...prev,
+        pieces: prev.pieces.map((p) =>
+          p.id === pieceId ? { ...p, location: 'tray', trayId: targetTrayId } : p
+        ),
+      }));
+    },
+    [commitState]
+  );
+
+  // Create custom DIY tray
+  const handleCreateCustomTray = useCallback(
+    (label: string, hexColor: string, iconId: string): string => {
+      const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      commitState((prev) => {
+        const maxOrder = prev.trays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+        const newTray: Tray = {
+          id,
+          type: 'custom',
+          origin: 'user',
+          label,
+          hexColor,
+          iconId,
+          sortOrder: maxOrder + 1,
+        };
+        return { ...prev, trays: [...prev.trays, newTray] };
+      });
+      showToast(`Created "${label}" tray`);
+      return id;
+    },
+    [commitState, showToast]
+  );
+
+  const handleRenameTray = useCallback(
+    (trayId: string, nextLabel: string) => {
+      commitState((prev) => ({
+        ...prev,
+        trays: prev.trays.map((t) => (t.id === trayId ? { ...t, label: nextLabel } : t)),
+      }));
+    },
+    [commitState]
+  );
+
+  const handleMergeTrays = useCallback(
+    (sourceTrayId: string, targetTrayId: string) => {
+      if (sourceTrayId === targetTrayId) return;
+      const src = stateRef.current.trays.find((t) => t.id === sourceTrayId);
+      const dst = stateRef.current.trays.find((t) => t.id === targetTrayId);
+      commitState((prev) => ({
+        ...prev,
+        trays: prev.trays.filter((t) => t.id !== sourceTrayId),
+        pieces: prev.pieces.map((p) =>
+          p.location === 'tray' && p.trayId === sourceTrayId ? { ...p, trayId: targetTrayId } : p
+        ),
+      }));
+      if (src && dst) showToast(`Merged "${src.label}" into "${dst.label}"`);
+    },
+    [commitState, showToast]
+  );
+
+  const handleDeleteTray = useCallback(
+    (trayId: string) => {
+      const doomed = stateRef.current.trays.find((t) => t.id === trayId);
+      if (!doomed || doomed.type === 'unsorted') return;
+
+      commitState((prev) => {
+        let unsorted = prev.trays.find((t) => t.type === 'unsorted');
+        const nextTrays = prev.trays.filter((t) => t.id !== trayId);
+
+        if (!unsorted) {
+          const maxOrder = nextTrays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+          unsorted = {
+            id: 'sys-unsorted',
+            type: 'unsorted',
+            origin: 'system',
+            label: 'Unsorted',
+            hexColor: '#8d8478',
+            iconId: 'layers',
+            sortOrder: maxOrder + 1,
+          };
+          nextTrays.push(unsorted);
+        }
+
+        const unsortedId = unsorted.id;
+        return {
+          ...prev,
+          trays: nextTrays,
+          pieces: prev.pieces.map((p) =>
+            p.location === 'tray' && p.trayId === trayId ? { ...p, trayId: unsortedId } : p
+          ),
+        };
+      });
+      showToast(`Deleted "${doomed.label}" — pieces moved to Unsorted`);
+    },
+    [commitState, showToast]
+  );
+
+  // Mid-Game Assist (PRD 3.2): Strictly processes pieces in Unsorted, never alters custom trays or board!
+  const handleAutoSortUnsorted = useCallback(() => {
+    const prev = stateRef.current;
+    const unsortedTray = prev.trays.find((t) => t.type === 'unsorted');
+    if (!unsortedTray) return;
+
+    const unsortedPieces = prev.pieces.filter(
+      (p) => p.location === 'tray' && p.trayId === unsortedTray.id
+    );
+    if (unsortedPieces.length === 0) return;
+
+    const featureMap = new Map<number, PieceColorFeature>();
+    for (const f of baked.colorFeatures) featureMap.set(f.pieceId, f);
+
+    const maxOrder = prev.trays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+    const result = runAdaptiveColorSort({
+      pieces: unsortedPieces.map((p) => ({ id: p.id, isCorner: p.isCorner, isEdge: p.isEdge })),
+      features: featureMap,
+      edgeDetection: 'off',
+      seed: prev.settings.seed ^ Date.now(),
+      existingSortOrderStart: maxOrder + 1,
+      trayIdPrefix: `assist-${Date.now()}`,
+    });
+
+    commitState((cur) => ({
+      ...cur,
+      trays: [...cur.trays, ...result.trays],
+      pieces: cur.pieces.map((p) => {
+        const assigned = result.assignments[p.id];
+        return assigned ? { ...p, trayId: assigned } : p;
+      }),
+    }));
+
+    audioEngine.playQuickSortZip();
+    showToast(`Auto-sorted ${unsortedPieces.length} unsorted pieces into ${result.trays.length} trays`);
+  }, [baked.colorFeatures, commitState, showToast]);
+
+  const handleExtractRemainingEdges = useCallback(() => {
+    const prev = stateRef.current;
+    const unsortedTray = prev.trays.find((t) => t.type === 'unsorted');
+    if (!unsortedTray) return;
+
+    const edgeIds = new Set(
+      prev.pieces
+        .filter((p) => p.location === 'tray' && p.trayId === unsortedTray.id && (p.isEdge || p.isCorner))
+        .map((p) => p.id)
+    );
+    if (edgeIds.size === 0) return;
+
+    commitState((cur) => {
+      let edgesTray = cur.trays.find((t) => t.type === 'edges');
+      let nextTrays = cur.trays;
+      if (!edgesTray) {
+        edgesTray = {
+          id: `assist-edges-${Date.now()}`,
+          type: 'edges',
+          origin: 'system',
+          label: 'Edges',
+          hexColor: '#5c8f83',
+          iconId: 'border-frame',
+          sortOrder: -1,
+        };
+        nextTrays = [edgesTray, ...cur.trays];
+      }
+      const targetId = edgesTray.id;
+      return {
+        ...cur,
+        trays: nextTrays,
+        pieces: cur.pieces.map((p) => (edgeIds.has(p.id) ? { ...p, trayId: targetId } : p)),
+      };
+    });
+
+    audioEngine.playQuickSortZip();
+    showToast(`Extracted ${edgeIds.size} border pieces into Edges tray`);
+  }, [commitState, showToast]);
+
+  const handleMatThemeChange = (matTheme: MatTheme) => {
+    commitState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, matTheme },
+    }));
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    audioEngine.setMuted(next);
+  };
+
+  const handleBack = async () => {
+    await saverRef.current.flush();
+    onExitToLibrary();
+  };
+
+  return (
+    <main className={`workspace-root mat-theme-${puzzleState.settings.matTheme}`}>
+      {/* 90%+ Viewport GPU-Accelerated PixiJS v8 Board */}
+      <PixiBoard
+        ref={boardRef}
+        baked={baked}
+        imageUrl={imageUrl}
+        settings={puzzleState.settings}
+        initialPieces={puzzleState.pieces}
+        playIntro={!puzzleState.hasPlayedIntro && !puzzleState.completed}
+        completed={puzzleState.completed}
+        matTheme={puzzleState.settings.matTheme}
+        ghostOverlayOpacity={ghostOpacity}
+        selectedTapPieceId={selectedTapPieceId}
+        onPiecesMutated={handlePiecesMutated}
+        onIntroFinished={handleIntroFinished}
+        onTapPlaceConsumed={handleTapPlaceConsumed}
+        onCheckTrayDrop={handleCheckTrayDrop}
+        onReturnPieceToTray={handleReturnPieceToTray}
+        onDragHoverTrayChange={setDragHoverTrayId}
+        onZoomChange={setZoomPercent}
+      />
+
+      {/* Modular Frosted-Glass Pull-Down / Side-Dockable Trays */}
+      {!puzzleState.completed && (
+        <TranslucentTray
+          baked={baked}
+          trays={puzzleState.trays}
+          pieces={puzzleState.pieces}
+          dockMode={canSideDock ? dockMode : 'top'}
+          onToggleDockMode={() => setDockMode((m) => (m === 'top' ? 'right' : 'top'))}
+          canSideDock={canSideDock}
+          tapToPlaceMode={tapToPlaceMode}
+          selectedTapPieceId={selectedTapPieceId}
+          dragHoverTrayId={dragHoverTrayId}
+          onSelectTapPiece={setSelectedTapPieceId}
+          onDragOutPiece={handleDragOutPiece}
+          onMovePieceToTray={handleMovePieceToTray}
+          onCreateCustomTray={handleCreateCustomTray}
+          onRenameTray={handleRenameTray}
+          onMergeTrays={handleMergeTrays}
+          onDeleteTray={handleDeleteTray}
+          onAutoSortUnsorted={handleAutoSortUnsorted}
+          onExtractRemainingEdges={handleExtractRemainingEdges}
+        />
+      )}
+
+      {/* Selected Piece Banner for Tap-to-Place */}
+      {selectedTapPieceId !== null && !puzzleState.completed && (
+        <div className="tap-place-banner" role="status">
+          <Hand size={15} />
+          <span>Tap anywhere on the board to place Piece #{selectedTapPieceId + 1}</span>
+          <button
+            type="button"
+            className="tray-mini-btn"
+            onClick={() => setSelectedTapPieceId(null)}
+            aria-label="Cancel piece selection"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Gentle Status Toast */}
+      {toastMessage && (
+        <div className="workspace-toast" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Bottom Floating Cozy HUD Bar */}
+      <div className="workspace-bottom-hud">
+        {/* Left: Back + Title + Progress + Timer */}
+        <div className="hud-cluster">
+          <button
+            type="button"
+            id="btn-back-to-studio"
+            className="hud-icon-btn"
+            onClick={handleBack}
+            title="Back to My Puzzles & Studio"
+            aria-label="Back to My Puzzles and Studio"
+          >
+            <ArrowLeft size={17} />
+          </button>
+          <div className="hud-meta">
+            <span className="hud-title">{title}</span>
+            <span className="hud-stats">
+              <strong className="mono-num">{puzzleState.completed ? 100 : progress.progressPercent}%</strong>
+              <span className="hud-sep">·</span>
+              <span className="mono-num">{formatDuration(puzzleState.elapsedSeconds)}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Center: Ergonomic Board Controls */}
+        <div className="hud-cluster hud-controls">
+          {/* Board Mat Theme Switcher (Dark Slate / Mid Neutral / Light Felt) */}
+          <div className="mat-theme-switcher" role="group" aria-label="Board mat theme">
+            {(['dark', 'mid', 'light'] as MatTheme[]).map((theme) => (
+              <button
+                key={theme}
+                type="button"
+                id={`btn-mat-${theme}`}
+                className={`mat-swatch-btn mat-swatch-${theme}${puzzleState.settings.matTheme === theme ? ' is-active' : ''}`}
+                onClick={() => handleMatThemeChange(theme)}
+                title={
+                  theme === 'dark'
+                    ? 'Dark Slate mat'
+                    : theme === 'mid'
+                      ? 'Mid Neutral felt'
+                      : 'Light Felt mat'
+                }
+                aria-label={`${theme} board mat`}
+              />
+            ))}
+          </div>
+
+          <span className="hud-divider" />
+
+          <button
+            type="button"
+            id="btn-tap-to-place-mode"
+            className={`hud-pill-btn${tapToPlaceMode ? ' is-active' : ''}`}
+            onClick={() => {
+              const next = !tapToPlaceMode;
+              setTapToPlaceMode(next);
+              if (!next) setSelectedTapPieceId(null);
+              showToast(next ? 'Tap-to-Place mode enabled' : 'Direct drag mode active');
+            }}
+            title="Accessibility: Tap piece in tray, then tap board to place"
+          >
+            <Hand size={14} />
+            <span className="hide-xs">Tap-Place</span>
+          </button>
+
+          {puzzleState.settings.rotationEnabled && (
+            <button
+              type="button"
+              id="btn-rotate-piece"
+              className="hud-icon-btn"
+              onClick={() => boardRef.current?.rotateActiveOrHovered()}
+              title="Rotate piece 90° (or tap piece / press R)"
+              aria-label="Rotate piece 90 degrees"
+            >
+              <RotateCw size={15} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            id="btn-tidy-loose"
+            className="hud-pill-btn"
+            onClick={() => {
+              boardRef.current?.tidyLoosePieces();
+              showToast('Tidied loose pieces outward');
+            }}
+            title="Gently push loose pieces out from underneath clusters"
+          >
+            <Sparkles size={14} />
+            <span className="hide-xs">Tidy</span>
+          </button>
+
+          <span className="hud-divider hide-xs" />
+
+          <div className="hud-zoom-group">
+            <button
+              type="button"
+              className="hud-icon-btn"
+              onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
+              title="Zoom out (-)"
+              aria-label="Zoom out"
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              type="button"
+              id="btn-fit-screen"
+              className="hud-zoom-readout mono-num"
+              onClick={() => boardRef.current?.fitToScreen()}
+              title="Fit puzzle to screen (0 or F)"
+            >
+              <Maximize size={12} />
+              <span>{zoomPercent}%</span>
+            </button>
+            <button
+              type="button"
+              className="hud-icon-btn"
+              onClick={() => boardRef.current?.zoomBy(1.2)}
+              title="Zoom in (+)"
+              aria-label="Zoom in"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="btn-sound-toggle"
+            className="hud-icon-btn"
+            onClick={toggleMute}
+            title={muted ? 'Unmute tactile audio' : 'Mute tactile audio'}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+        </div>
+
+        {/* Right: Reference Image Peek Corner Thumbnail */}
+        <div className="hud-peek-slot">
+          <ReferencePeek
+            imageUrl={imageUrl}
+            title={title}
+            onGhostOpacityChange={setGhostOpacity}
+          />
+        </div>
+      </div>
+
+      {/* Completion Reveal Card */}
+      {puzzleState.completed && (
+        <CompletionModal
+          title={title}
+          elapsedSeconds={puzzleState.elapsedSeconds}
+          totalPieces={puzzleState.pieces.length}
+          rows={puzzleState.settings.rows}
+          cols={puzzleState.settings.cols}
+          rotationEnabled={puzzleState.settings.rotationEnabled}
+          onReplay={onReplayPuzzle}
+          onNewPuzzle={handleBack}
+        />
+      )}
+    </main>
+  );
+}
