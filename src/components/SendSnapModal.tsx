@@ -317,7 +317,7 @@ export function SendSnapModal({
     const text =
       createdResult.snap.visibility === 'invite_link'
         ? t('sendSnap.shareTextInvite', {
-            name: senderProfile.displayName,
+            handle: senderProfile.handle || senderProfile.displayName.trim().split(/\s+/)[0] || '',
             count: createdResult.snap.pieceCount,
           })
         : createdResult.snap.visibility === 'passcode_link'

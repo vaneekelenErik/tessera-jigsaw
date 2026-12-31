@@ -365,11 +365,7 @@ export function FriendsView({
                 <UserPlus size={18} />
               </div>
               <div className="pending-invite-text">
-                <strong>
-                  {pendingInvite.inviterName
-                    ? `${pendingInvite.inviterName} (@${pendingInvite.handle})`
-                    : `@${pendingInvite.handle}`}
-                </strong>
+                <strong>@{pendingInvite.handle}</strong>
                 <span>
                   {pendingInvite.inviteToken
                     ? t('inbox.inviteBannerTokenSub')

@@ -67,6 +67,17 @@ function buildShareQuery(inviteToken?: string, locale?: 'en' | 'nl'): string {
   return qs ? `?${qs}` : '';
 }
 
+const CANONICAL_SHARE_ORIGIN = 'https://playtessera.cloud.run';
+
+export function getShareOrigin(): string {
+  if (typeof window === 'undefined') return CANONICAL_SHARE_ORIGIN;
+  const { hostname, origin } = window.location;
+  if (hostname.endsWith('.run.app') || hostname.endsWith('.cloud.run')) {
+    return CANONICAL_SHARE_ORIGIN;
+  }
+  return origin;
+}
+
 export function buildSnapShareUrl(
   snapId: string,
   inviteToken?: string,
@@ -74,7 +85,7 @@ export function buildSnapShareUrl(
 ): string {
   const suffix = buildShareQuery(inviteToken, locale);
   if (typeof window === 'undefined') return `/s/${snapId}${suffix}`;
-  return `${window.location.origin}/s/${snapId}${suffix}`;
+  return `${getShareOrigin()}/s/${snapId}${suffix}`;
 }
 
 export function buildFriendInviteUrl(
@@ -84,7 +95,7 @@ export function buildFriendInviteUrl(
 ): string {
   const suffix = buildShareQuery(inviteToken, locale);
   if (typeof window === 'undefined') return `/add/${handle}${suffix}`;
-  return `${window.location.origin}/add/${handle}${suffix}`;
+  return `${getShareOrigin()}/add/${handle}${suffix}`;
 }
 
 /**
@@ -180,9 +191,15 @@ export async function createMysterySnap(
     throw new Error('Photo is still slightly too large after compression. Try cropping or another photo.');
   }
 
+  const firstNameOnly = sender.displayName.trim().split(/\s+/)[0] || 'Player';
+  const publicSenderLabel = sender.handle ? `@${sender.handle}` : firstNameOnly;
+  const effectiveSenderName = (
+    isFriendsOnly ? sender.displayName.trim() || publicSenderLabel : publicSenderLabel
+  ).slice(0, 60);
+
   const snapDoc: Omit<MysterySnapDoc, 'id'> = {
     senderId: sender.uid,
-    senderName: sender.displayName.slice(0, 60),
+    senderName: effectiveSenderName,
     senderHandle: sender.handle.slice(0, 24),
     visibility,
     recipientIds,

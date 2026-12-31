@@ -125,8 +125,10 @@ export function AuthScreen({
           <div id="auth-invite-banner" className="auth-invite-pill" role="status">
             <UserPlus size={14} />
             <span>
-              {t('auth.snapInviteBanner')} <strong>{inviteSnapSender.name}</strong>
-              {inviteSnapSender.handle ? ` (@${inviteSnapSender.handle})` : ''}
+              {t('auth.snapInviteBanner')}{' '}
+              <strong>
+                {inviteSnapSender.handle ? `@${inviteSnapSender.handle}` : inviteSnapSender.name}
+              </strong>
             </span>
           </div>
         ) : hasInvite ? (
@@ -166,7 +168,11 @@ export function AuthScreen({
         <div className="auth-screen-copy">
           <h2 id="auth-screen-title" className="auth-screen-title">
             {hasSnapInvite && inviteSnapSender
-              ? t('auth.titleSnapInvite', { name: inviteSnapSender.name })
+              ? t('auth.titleSnapInvite', {
+                  name: inviteSnapSender.handle
+                    ? `@${inviteSnapSender.handle}`
+                    : inviteSnapSender.name,
+                })
               : hasInvite && inviteFromHandle
                 ? t('auth.titleFriendInvite', { handle: inviteFromHandle })
                 : isSignUp
@@ -178,8 +184,16 @@ export function AuthScreen({
           <p className="auth-screen-subtitle">
             {hasSnapInvite && inviteSnapSender
               ? isSignUp
-                ? t('auth.subSnapInviteSignUp', { name: inviteSnapSender.name })
-                : t('auth.subSnapInviteLogIn', { name: inviteSnapSender.name })
+                ? t('auth.subSnapInviteSignUp', {
+                    name: inviteSnapSender.handle
+                      ? `@${inviteSnapSender.handle}`
+                      : inviteSnapSender.name,
+                  })
+                : t('auth.subSnapInviteLogIn', {
+                    name: inviteSnapSender.handle
+                      ? `@${inviteSnapSender.handle}`
+                      : inviteSnapSender.name,
+                  })
               : hasInvite && inviteFromHandle
                 ? isSignUp
                   ? t('auth.subFriendInviteSignUp')

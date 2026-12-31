@@ -60,6 +60,11 @@ export function MysteryEnvelopeModal({
   const willConnectAsFriends = Boolean(
     user && snap && isInviteSnap && hasFriendInvite && !alreadyFriendsWithSender && !isSenderOwn
   );
+  const senderLabel = snap
+    ? snap.visibility !== 'friends_only' && snap.senderHandle
+      ? `@${snap.senderHandle}`
+      : snap.senderName
+    : '';
 
   const visibilityBadge = snap
     ? snap.visibility === 'friends_only'
@@ -159,7 +164,7 @@ export function MysteryEnvelopeModal({
             )}
 
             <h2 className="envelope-heading">
-              {t('envelope.sentByHeading', { name: snap.senderName })}
+              {t('envelope.sentByHeading', { name: senderLabel })}
             </h2>
 
             {snap.teaserHint ? (
@@ -169,7 +174,7 @@ export function MysteryEnvelopeModal({
             )}
 
             <div className="envelope-meta-pills">
-              {snap.senderHandle && (
+              {snap.senderHandle && senderLabel !== `@${snap.senderHandle}` && (
                 <span className="envelope-pill">
                   <span>@{snap.senderHandle}</span>
                 </span>
@@ -212,7 +217,7 @@ export function MysteryEnvelopeModal({
             {needsAccountToUnwrap ? (
               <>
                 <div className="envelope-invite-callout">
-                  <p>{t('envelope.guestInviteCallout', { name: snap.senderName })}</p>
+                  <p>{t('envelope.guestInviteCallout', { name: senderLabel })}</p>
                 </div>
                 <button
                   type="button"
@@ -239,7 +244,7 @@ export function MysteryEnvelopeModal({
               <>
                 {willConnectAsFriends && (
                   <div className="envelope-invite-callout">
-                    <p>{t('envelope.signedInConnectCallout', { name: snap.senderName })}</p>
+                    <p>{t('envelope.signedInConnectCallout', { name: senderLabel })}</p>
                   </div>
                 )}
 
@@ -264,7 +269,7 @@ export function MysteryEnvelopeModal({
                           ? t('envelope.connectingUnwrapping')
                           : t('envelope.unwrappingSlicing')
                       : willConnectAsFriends
-                        ? t('envelope.connectUnwrapBtn', { name: snap.senderName })
+                        ? t('envelope.connectUnwrapBtn', { name: senderLabel })
                         : t('envelope.unwrapSolveBtn')}
                   </span>
                 </button>

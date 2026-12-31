@@ -310,7 +310,7 @@ export const en = {
   'sendSnap.sendToBtn': 'Send to {name}',
   'sendSnap.createMysterySnapBtn': 'Create Mystery Snap',
   'sendSnap.shareTextInvite':
-    '{name} sent you a {count}-piece Mystery Snap on Tessera! Create a free account to connect as friends and unwrap it.',
+    'I sent you a {count}-piece Mystery Snap on Tessera (@{handle})! Create a free account to connect as friends and unwrap it.',
   'sendSnap.shareTextPasscode':
     'I sent you a locked {count}-piece Mystery Snap on Tessera! Ask me for the secret passcode to unlock and solve it.',
   'sendSnap.shareTextPublic':

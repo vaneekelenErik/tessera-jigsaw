@@ -312,7 +312,7 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.sendToBtn': 'Stuur naar {name}',
   'sendSnap.createMysterySnapBtn': 'Maak Mystery Snap',
   'sendSnap.shareTextInvite':
-    '{name} stuurde je een Mystery Snap van {count} stukjes op Tessera! Maak gratis een account aan om vrienden te worden en hem uit te pakken.',
+    'Ik stuurde je een Mystery Snap van {count} stukjes op Tessera (@{handle})! Maak gratis een account aan om vrienden te worden en hem uit te pakken.',
   'sendSnap.shareTextPasscode':
     'Ik stuurde je een vergrendelde Mystery Snap van {count} stukjes op Tessera! Vraag mij om de geheime code om hem te openen.',
   'sendSnap.shareTextPublic':

@@ -193,6 +193,7 @@ export function App() {
   const autoAcceptingInviteRef = useRef(false);
   const autoUnwrapSnapAfterAuthRef = useRef(false);
   const autoUnwrapTriggeredForRef = useRef<string | null>(null);
+  const loadedEnvelopeSnapIdRef = useRef<string | null>(null);
   const myMysteryReactionRef = useRef<string>('');
   const attemptWriteChainRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -314,6 +315,10 @@ export function App() {
   // Load Mystery Snap envelope metadata when opening `/s/:snapId`
   useEffect(() => {
     if (!pendingSnapId || !authReady) return;
+    // Skip redundant re-fetch when signing in after metadata is already loaded
+    // (avoids resetting envelopeLoading and racing with auto-unwrap on Snap Invites).
+    if (loadedEnvelopeSnapIdRef.current === pendingSnapId) return;
+
     let cancelled = false;
     setEnvelopeLoading(true);
     setEnvelopeError(null);
@@ -324,14 +329,17 @@ export function App() {
       .then((docData) => {
         if (cancelled) return;
         if (!docData) {
+          loadedEnvelopeSnapIdRef.current = null;
           setEnvelopeSnap(null);
           setEnvelopeError(t('app.snapNotFound'));
         } else {
+          loadedEnvelopeSnapIdRef.current = docData.id;
           setEnvelopeSnap(docData);
         }
       })
       .catch(() => {
         if (cancelled) return;
+        loadedEnvelopeSnapIdRef.current = null;
         if (!auth.currentUser) {
           // Friends-Only snaps deny unauthenticated reads -> invite 1-tap Google Sign-In
           setEnvelopeRequiresAuth(true);
@@ -719,6 +727,7 @@ export function App() {
 
   // Opens an Inbox snap in the Mystery Envelope
   const handleOpenInboxSnap = (snap: MysterySnapDoc) => {
+    loadedEnvelopeSnapIdRef.current = snap.id;
     setPendingSnapId(snap.id);
     setEnvelopeSnap(snap);
     setEnvelopeLoading(false);
@@ -829,6 +838,7 @@ export function App() {
         };
       });
 
+      loadedEnvelopeSnapIdRef.current = null;
       setPendingSnapId(null);
       setPendingSnapInviteToken(null);
       setEnvelopeSnap(null);
@@ -854,6 +864,7 @@ export function App() {
       !user ||
       !profile ||
       !envelopeSnap ||
+      envelopeLoading ||
       unlockingSnap ||
       envelopeSnap.visibility === 'passcode_link'
     ) {
@@ -864,7 +875,7 @@ export function App() {
     autoUnwrapSnapAfterAuthRef.current = false;
     void handleUnlockEnvelopeSnap();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, profile, envelopeSnap, unlockingSnap]);
+  }, [user, profile, envelopeSnap, envelopeLoading, unlockingSnap]);
 
   const handleMysteryComplete = (elapsedSeconds: number) => {
     const mysteryCtx = session?.mysteryContext;
@@ -1270,6 +1281,7 @@ export function App() {
           onOpenAuth={handleOpenAuthScreen}
           onSignInToUnwrap={handleSignInToUnwrapSnap}
           onClose={() => {
+            loadedEnvelopeSnapIdRef.current = null;
             setPendingSnapId(null);
             setPendingSnapInviteToken(null);
             setEnvelopeSnap(null);
