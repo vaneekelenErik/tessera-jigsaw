@@ -58,6 +58,7 @@ interface PuzzleWorkspaceProps {
   isSavedToCloud: boolean;
   mysteryContext?: ActiveMysterySnapContext;
   myMysteryReaction?: string;
+  myMysteryReactionStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onMysteryComplete?: (elapsedSeconds: number) => void;
   onMysteryReact?: (emoji: string) => void;
   onSendSnapBack?: () => void;
@@ -79,6 +80,7 @@ export function PuzzleWorkspace({
   isSavedToCloud,
   mysteryContext,
   myMysteryReaction,
+  myMysteryReactionStatus,
   onMysteryComplete,
   onMysteryReact,
   onSendSnapBack,
@@ -1256,6 +1258,7 @@ export function PuzzleWorkspace({
           mysteryContext={mysteryContext}
           user={user}
           myReaction={myMysteryReaction}
+          reactionStatus={myMysteryReactionStatus}
           onReact={onMysteryReact}
           onSendSnapBack={onSendSnapBack}
           onOpenAuth={onOpenAuth}

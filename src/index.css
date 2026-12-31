@@ -5232,3 +5232,157 @@ button,
   flex: 1 1 140px;
   justify-content: center;
 }
+
+/* Studio Create Stack (Sample Gallery Below Settings & CTAs) + Compact Mobile Dropzone */
+.studio-create-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.upload-sample-link {
+  margin-top: 6px;
+  background: transparent;
+  border: none;
+  color: #8f4627;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 999px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.upload-sample-link:hover {
+  background: rgba(196, 98, 56, 0.1);
+  color: #6f3117;
+}
+
+@media (max-width: 720px) {
+  .studio-create-stack {
+    gap: 18px;
+  }
+
+  .upload-dropzone {
+    padding: 18px 14px 14px;
+    min-height: 0;
+    gap: 6px;
+  }
+
+  .upload-icon-circle {
+    width: 42px;
+    height: 42px;
+    margin-bottom: 2px;
+  }
+
+  .upload-heading {
+    font-size: 1.08rem;
+  }
+
+  .upload-sub {
+    font-size: 0.82rem;
+    margin-bottom: 4px;
+  }
+
+  .config-card {
+    padding: 16px;
+    gap: 13px;
+  }
+}
+
+/* Reaction Status Feedback (CompletionModal) */
+.mystery-reaction-status {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #7c5c46;
+}
+
+.mystery-reaction-status.is-saved {
+  color: #216e43;
+}
+
+.mystery-reaction-status.is-error {
+  color: #b53425;
+}
+
+/* Live Solves & Reactions on Sent Snaps (SocialInboxView) */
+.snap-sent-waiting {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  color: #8b7f75;
+}
+
+.snap-sent-attempts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.snap-attempt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f8f1ea;
+  border: 1px solid rgba(196, 98, 56, 0.22);
+  font-size: 0.78rem;
+  color: #3f342d;
+}
+
+.snap-attempt-emoji {
+  font-size: 0.96rem;
+  line-height: 1;
+}
+
+.snap-attempt-name {
+  font-weight: 600;
+}
+
+.snap-attempt-time {
+  color: #7d6f64;
+  font-size: 0.74rem;
+}
+
+/* Direct Reply / Friend Snap In-Modal Photo Picker */
+.reply-photo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(196, 98, 56, 0.35);
+  background: linear-gradient(180deg, #fffaf5 0%, #fbf5ee 100%);
+}
+
+.reply-photo-picker-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reply-photo-picker-copy strong {
+  font-size: 0.94rem;
+  color: #2b231e;
+}
+
+.reply-photo-picker-copy span {
+  font-size: 0.81rem;
+  color: #6b5f55;
+  line-height: 1.35;
+}
+
+.reply-photo-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.reply-photo-picker-actions > button {
+  flex: 1 1 130px;
+  justify-content: center;
+}

@@ -39,6 +39,7 @@ import type {
   MysterySnapDoc,
   PendingFriendInvite,
   PublicUserProfile,
+  SnapReplyTarget,
 } from '../types/social';
 import { computeAspectGrid } from '../engine/grid';
 import {
@@ -109,6 +110,8 @@ interface StudioViewProps {
   pendingInviteBusy?: boolean;
   onAcceptPendingInvite?: () => void;
   onDeclinePendingInvite?: () => void;
+  replyTarget?: SnapReplyTarget | null;
+  onClearReplyTarget?: () => void;
   initialTab?: 'create' | 'inbox' | 'library';
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
@@ -136,6 +139,8 @@ export function StudioView({
   pendingInviteBusy = false,
   onAcceptPendingInvite,
   onDeclinePendingInvite,
+  replyTarget,
+  onClearReplyTarget,
   initialTab = 'create',
   isBusy,
   progressInfo,
@@ -179,14 +184,29 @@ export function StudioView({
   const [matTheme, setMatTheme] = useState<MatTheme>('dark');
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
-  // Send Mystery Snap modal state
+  // Send Mystery Snap modal state (supports Studio photo OR direct Reply / Friend Snap flow)
   const [sendSnapOpen, setSendSnapOpen] = useState(false);
   const [sendSnapBlob, setSendSnapBlob] = useState<Blob | null>(null);
   const [sendSnapDims, setSendSnapDims] = useState<{ width: number; height: number }>({
     width: 1200,
     height: 900,
   });
-  const [preselectedFriendUid, setPreselectedFriendUid] = useState<string | null>(null);
+  const [directFriendTarget, setDirectFriendTarget] = useState<SnapReplyTarget | null>(null);
+  const [isReplyModalFlow, setIsReplyModalFlow] = useState(false);
+
+  // Auto-open dedicated Reply modal when user tapped "Send One Back" on a solved Mystery Snap
+  useEffect(() => {
+    if (!replyTarget) return;
+    if (!user) {
+      onOpenAuth('signup');
+      return;
+    }
+    if (!profile) return;
+    setSendSnapBlob(null);
+    setDirectFriendTarget(replyTarget);
+    setIsReplyModalFlow(true);
+    setSendSnapOpen(true);
+  }, [replyTarget, user, profile, onOpenAuth]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -468,8 +488,9 @@ export function StudioView({
       {/* Main Content */}
       <main className="studio-main">
         {activeTab === 'create' ? (
-          <div className="studio-create-layout">
-            {/* Left Column: Photo Picker + Preview + Curated Samples */}
+          <div className="studio-create-stack">
+            <div className="studio-create-layout">
+            {/* Left Column: Photo Picker + Preview */}
             <section className="studio-photo-column" aria-label="Choose puzzle photo">
               <input
                 ref={fileInputRef}
@@ -516,11 +537,11 @@ export function StudioView({
                   }}
                 >
                   <div className="upload-icon-circle">
-                    <Upload size={26} />
+                    <Upload size={22} />
                   </div>
                   <h2 className="upload-heading">Drop or snap a photo to start</h2>
                   <p className="upload-sub">
-                    Play solo or scramble it into a private Mystery Snap for friends.
+                    Play solo or scramble it into a private Mystery Snap.
                   </p>
                   <div className="upload-cta-row">
                     <span className="btn-primary-warm upload-cta">Choose Photo</span>
@@ -537,6 +558,18 @@ export function StudioView({
                       <span>Take Photo</span>
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className="upload-sample-link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      document
+                        .getElementById('sample-gallery-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                  >
+                    Or try a sample photo ↓
+                  </button>
                 </div>
               ) : (
                 <div className="photo-preview-card">
@@ -627,30 +660,6 @@ export function StudioView({
                   <span>{uploadError}</span>
                 </div>
               )}
-
-              {/* Curated Sample Gallery */}
-              <div className="sample-gallery-block">
-                <div className="section-label-row">
-                  <span className="section-eyebrow">Or try a sample photo</span>
-                </div>
-                <div className="sample-grid">
-                  {CURATED_SAMPLES.map((sample) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      id={`btn-sample-${sample.id}`}
-                      className={`sample-card${ingested?.title === sample.title ? ' is-selected' : ''}`}
-                      onClick={() => void handleSelectSample(sample)}
-                    >
-                      <img src={sample.url} alt={sample.title} className="sample-thumb" />
-                      <div className="sample-meta">
-                        <span className="sample-title">{sample.title}</span>
-                        <span className="sample-sub">{sample.subtitle}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </section>
 
             {/* Right Column: Primary Puzzle Choices + Progressive Disclosure for Advanced Options */}
@@ -878,16 +887,48 @@ export function StudioView({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  id="btn-send-mystery-snap"
-                  className="btn-send-snap-cta"
-                  disabled={!ingested || isBusy || Boolean(ingestingLabel)}
-                  onClick={() => void handlePrepareSendSnap()}
-                >
-                  <Send size={16} />
-                  <span>Send as Mystery Snap</span>
-                </button>
+                  <button
+                    type="button"
+                    id="btn-send-mystery-snap"
+                    className="btn-send-snap-cta"
+                    disabled={!ingested || isBusy || Boolean(ingestingLabel)}
+                    onClick={() => void handlePrepareSendSnap()}
+                  >
+                    <Send size={16} />
+                    <span>Send as Mystery Snap</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            {/* Curated Sample Gallery below Puzzle Setup & CTAs so controls stay above the fold */}
+            <section
+              id="sample-gallery-section"
+              className="sample-gallery-block"
+              aria-label="Sample photos"
+            >
+              <div className="section-label-row">
+                <span className="section-eyebrow">Or try a sample photo</span>
+              </div>
+              <div className="sample-grid">
+                {CURATED_SAMPLES.map((sample) => (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    id={`btn-sample-${sample.id}`}
+                    className={`sample-card${ingested?.title === sample.title ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      void handleSelectSample(sample);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <img src={sample.url} alt={sample.title} className="sample-thumb" />
+                    <div className="sample-meta">
+                      <span className="sample-title">{sample.title}</span>
+                      <span className="sample-sub">{sample.subtitle}</span>
+                    </div>
+                  </button>
+                ))}
               </div>
             </section>
           </div>
@@ -904,9 +945,11 @@ export function StudioView({
             onDeclinePendingInvite={onDeclinePendingInvite}
             onProfileUpdated={onProfileUpdated}
             onOpenSnap={onOpenSnap}
-            onComposeSnapToFriend={(friendUid) => {
-              setPreselectedFriendUid(friendUid);
-              setActiveTab('create');
+            onComposeSnapToFriend={(friend) => {
+              setSendSnapBlob(null);
+              setDirectFriendTarget(friend);
+              setIsReplyModalFlow(false);
+              setSendSnapOpen(true);
             }}
             onOpenAuth={onOpenAuth}
           />
@@ -1030,19 +1073,22 @@ export function StudioView({
         )}
       </main>
 
-      {/* Send Mystery Snap Modal */}
+      {/* Send Mystery Snap Modal (supports Studio photo OR direct Reply / Friend Snap flow) */}
       <SendSnapModal
         isOpen={sendSnapOpen}
         senderProfile={profile}
         imageBlob={sendSnapBlob}
         imageWidth={sendSnapDims.width}
         imageHeight={sendSnapDims.height}
-        previewUrl={ingested?.previewUrl ?? null}
+        previewUrl={sendSnapBlob ? ingested?.previewUrl ?? null : null}
         friendships={friendships}
-        initialRecipientUid={preselectedFriendUid}
+        replyTarget={directFriendTarget}
+        isReplyFlow={isReplyModalFlow}
         onClose={() => {
           setSendSnapOpen(false);
-          setPreselectedFriendUid(null);
+          setDirectFriendTarget(null);
+          setIsReplyModalFlow(false);
+          onClearReplyTarget?.();
         }}
         onOpenFriendsTab={() => setActiveTab('inbox')}
       />

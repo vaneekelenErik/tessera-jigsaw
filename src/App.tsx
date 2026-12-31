@@ -12,6 +12,7 @@ import type {
   MysterySnapDoc,
   PendingFriendInvite,
   PublicUserProfile,
+  SnapReplyTarget,
 } from './types/social';
 import { slicePuzzleInWorker } from './engine/workerClient';
 import { createInitialPuzzleState } from './engine/puzzleFactory';
@@ -127,6 +128,10 @@ export function App() {
   const [sentSnaps, setSentSnaps] = useState<MysterySnapDoc[]>([]);
   const [studioInitialTab, setStudioInitialTab] = useState<'create' | 'inbox' | 'library'>('create');
   const [myMysteryReaction, setMyMysteryReaction] = useState<string>('');
+  const [myMysteryReactionStatus, setMyMysteryReactionStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const [pendingReplyTarget, setPendingReplyTarget] = useState<SnapReplyTarget | null>(null);
 
   // Mystery Envelope & Friend Invite link state
   const initialRoute = parseRouteFromLocation();
@@ -148,6 +153,8 @@ export function App() {
   const syncingUnsavedIdRef = useRef<string | null>(null);
   const cameFromSignedOutInviteRef = useRef(false);
   const autoAcceptingInviteRef = useRef(false);
+  const myMysteryReactionRef = useRef<string>('');
+  const attemptWriteChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
@@ -697,7 +704,10 @@ export function App() {
       const existingMine = auth.currentUser
         ? attempts.find((a) => a.solverId === auth.currentUser?.uid)
         : undefined;
-      setMyMysteryReaction(existingMine?.reactionEmoji ?? '');
+      const initialReaction = existingMine?.reactionEmoji ?? '';
+      myMysteryReactionRef.current = initialReaction;
+      setMyMysteryReaction(initialReaction);
+      setMyMysteryReactionStatus(initialReaction ? 'saved' : 'idle');
 
       const imageUrl = URL.createObjectURL(imageBlob);
       latestStateRef.current = mysteryState;
@@ -736,98 +746,105 @@ export function App() {
     }
   };
 
-  const handleMysteryComplete = async (elapsedSeconds: number) => {
+  const handleMysteryComplete = (elapsedSeconds: number) => {
     const mysteryCtx = session?.mysteryContext;
     const activeSnap = mysteryCtx?.snap;
     const currentUser = auth.currentUser;
     if (!activeSnap || !mysteryCtx || !currentUser) return;
 
-    try {
-      const solverName =
-        profile?.displayName ||
-        currentUser.displayName ||
-        currentUser.email?.split('@')[0] ||
-        'Player';
-      await recordSnapAttempt({
-        snapId: activeSnap.id,
-        solverId: currentUser.uid,
-        solverName,
-        passcodeProof: mysteryCtx.unlockedPasscodeProof,
-        elapsedSeconds,
-        reactionEmoji: myMysteryReaction,
-      });
-      const updatedAttempts = await listSnapAttempts(
-        activeSnap.id,
-        activeSnap.visibility,
-        currentUser.uid,
-        activeSnap.senderId
-      );
-      setSession((prev) => {
-        if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
-        return {
-          ...prev,
-          mysteryContext: {
-            ...prev.mysteryContext,
-            attempts: updatedAttempts,
-          },
-        };
-      });
-    } catch {
-      // Non-fatal if leaderboard write fails
-    }
+    const solverName =
+      profile?.displayName ||
+      currentUser.displayName ||
+      currentUser.email?.split('@')[0] ||
+      'Player';
+
+    attemptWriteChainRef.current = attemptWriteChainRef.current.then(async () => {
+      try {
+        await recordSnapAttempt({
+          snapId: activeSnap.id,
+          solverId: currentUser.uid,
+          solverName,
+          passcodeProof: mysteryCtx.unlockedPasscodeProof,
+          elapsedSeconds,
+          reactionEmoji: myMysteryReactionRef.current,
+        });
+        const updatedAttempts = await listSnapAttempts(
+          activeSnap.id,
+          activeSnap.visibility,
+          currentUser.uid,
+          activeSnap.senderId
+        );
+        setSession((prev) => {
+          if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
+          return {
+            ...prev,
+            mysteryContext: {
+              ...prev.mysteryContext,
+              attempts: updatedAttempts,
+            },
+          };
+        });
+      } catch {
+        // Non-fatal if leaderboard write fails
+      }
+    });
   };
 
-  const handleMysteryReact = async (emoji: string) => {
+  const handleMysteryReact = (emoji: string) => {
+    myMysteryReactionRef.current = emoji;
     setMyMysteryReaction(emoji);
     const mysteryCtx = session?.mysteryContext;
     const activeSnap = mysteryCtx?.snap;
     const currentUser = auth.currentUser;
     if (!activeSnap || !mysteryCtx || !currentUser) return;
 
-    try {
-      const elapsed = latestStateRef.current?.elapsedSeconds ?? 0;
-      const solverName =
-        profile?.displayName ||
-        currentUser.displayName ||
-        currentUser.email?.split('@')[0] ||
-        'Player';
-      const existingAttempt = mysteryCtx.attempts.find((a) => a.solverId === currentUser.uid);
+    setMyMysteryReactionStatus('saving');
+    const elapsed = latestStateRef.current?.elapsedSeconds ?? 0;
+    const solverName =
+      profile?.displayName ||
+      currentUser.displayName ||
+      currentUser.email?.split('@')[0] ||
+      'Player';
+
+    attemptWriteChainRef.current = attemptWriteChainRef.current.then(async () => {
       try {
-        await updateSnapReaction({
-          snapId: activeSnap.id,
-          solverId: currentUser.uid,
-          reactionEmoji: emoji,
-          createdAt: existingAttempt?.createdAt,
+        try {
+          await updateSnapReaction({
+            snapId: activeSnap.id,
+            solverId: currentUser.uid,
+            reactionEmoji: emoji,
+          });
+        } catch {
+          await recordSnapAttempt({
+            snapId: activeSnap.id,
+            solverId: currentUser.uid,
+            solverName,
+            passcodeProof: mysteryCtx.unlockedPasscodeProof,
+            elapsedSeconds: elapsed,
+            reactionEmoji: emoji,
+          });
+        }
+        const updatedAttempts = await listSnapAttempts(
+          activeSnap.id,
+          activeSnap.visibility,
+          currentUser.uid,
+          activeSnap.senderId
+        );
+        setSession((prev) => {
+          if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
+          return {
+            ...prev,
+            mysteryContext: {
+              ...prev.mysteryContext,
+              attempts: updatedAttempts,
+            },
+          };
         });
+        setMyMysteryReactionStatus('saved');
       } catch {
-        await recordSnapAttempt({
-          snapId: activeSnap.id,
-          solverId: currentUser.uid,
-          solverName,
-          passcodeProof: mysteryCtx.unlockedPasscodeProof,
-          elapsedSeconds: elapsed,
-          reactionEmoji: emoji,
-        });
+        setMyMysteryReactionStatus('error');
       }
-      const updatedAttempts = await listSnapAttempts(
-        activeSnap.id,
-        activeSnap.visibility,
-        currentUser.uid,
-        activeSnap.senderId
-      );
-      setSession((prev) => {
-        if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
-        return {
-          ...prev,
-          mysteryContext: {
-            ...prev.mysteryContext,
-            attempts: updatedAttempts,
-          },
-        };
-      });
-    } catch {
-      // Non-fatal
-    }
+    });
   };
 
   const handleResumePuzzle = async (puzzleId: string) => {
@@ -976,7 +993,15 @@ export function App() {
   };
 
   const handleSendSnapBack = () => {
-    setStudioInitialTab('create');
+    const snap = session?.mysteryContext?.snap;
+    if (snap) {
+      setPendingReplyTarget({
+        uid: snap.senderId,
+        name: snap.senderName,
+        handle: snap.senderHandle,
+      });
+    }
+    setStudioInitialTab('inbox');
     handleExitToLibrary();
   };
 
@@ -1011,8 +1036,9 @@ export function App() {
           isSavedToCloud={session.isSavedToCloud}
           mysteryContext={session.mysteryContext}
           myMysteryReaction={myMysteryReaction}
-          onMysteryComplete={(elapsed) => void handleMysteryComplete(elapsed)}
-          onMysteryReact={(emoji) => void handleMysteryReact(emoji)}
+          myMysteryReactionStatus={myMysteryReactionStatus}
+          onMysteryComplete={(elapsed) => handleMysteryComplete(elapsed)}
+          onMysteryReact={(emoji) => handleMysteryReact(emoji)}
           onSendSnapBack={handleSendSnapBack}
           onStateChange={(next) => {
             latestStateRef.current = next;
@@ -1037,6 +1063,8 @@ export function App() {
           pendingInviteBusy={pendingInviteBusy}
           onAcceptPendingInvite={() => void handleAcceptPendingInvite()}
           onDeclinePendingInvite={handleDeclinePendingInvite}
+          replyTarget={pendingReplyTarget}
+          onClearReplyTarget={() => setPendingReplyTarget(null)}
           initialTab={studioInitialTab}
           isBusy={isBusy}
           progressInfo={progressInfo}

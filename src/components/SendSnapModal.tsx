@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   Copy,
   Eye,
@@ -11,10 +12,12 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { computeAspectGrid } from '../engine/grid';
+import { ingestImageBlob, validateImageFile } from '../engine/imageIngestion';
 import { createMysterySnap } from '../storage/snaps';
 import { getFriendPeerInfo } from '../storage/friends';
 import type {
@@ -22,6 +25,7 @@ import type {
   MysterySnapDoc,
   PublicUserProfile,
   SnapExpiryOption,
+  SnapReplyTarget,
   SnapVisibility,
 } from '../types/social';
 
@@ -34,6 +38,8 @@ interface SendSnapModalProps {
   previewUrl: string | null;
   friendships: FriendshipRecord[];
   initialRecipientUid?: string | null;
+  replyTarget?: SnapReplyTarget | null;
+  isReplyFlow?: boolean;
   onClose: () => void;
   onOpenFriendsTab: () => void;
   onSnapCreated?: (snap: MysterySnapDoc) => void;
@@ -56,6 +62,8 @@ export function SendSnapModal({
   previewUrl,
   friendships,
   initialRecipientUid,
+  replyTarget,
+  isReplyFlow = false,
   onClose,
   onOpenFriendsTab,
   onSnapCreated,
@@ -67,11 +75,20 @@ export function SendSnapModal({
       .map((f) => getFriendPeerInfo(f, senderProfile.uid));
   }, [friendships, senderProfile]);
 
+  const targetUid = replyTarget?.uid ?? initialRecipientUid ?? null;
+  const targetIsAcceptedFriend = Boolean(
+    targetUid && acceptedFriends.some((f) => f.uid === targetUid)
+  );
+
   const [visibility, setVisibility] = useState<SnapVisibility>(
-    initialRecipientUid ? 'friends_only' : acceptedFriends.length > 0 ? 'friends_only' : 'passcode_link'
+    targetIsAcceptedFriend
+      ? 'friends_only'
+      : acceptedFriends.length > 0 && !replyTarget
+        ? 'friends_only'
+        : 'passcode_link'
   );
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>(
-    initialRecipientUid ? [initialRecipientUid] : []
+    targetIsAcceptedFriend && targetUid ? [targetUid] : []
   );
   const [targetPieces, setTargetPieces] = useState<number>(9);
   const [rotationEnabled, setRotationEnabled] = useState(false);
@@ -83,6 +100,17 @@ export function SendSnapModal({
   const [showPasscode, setShowPasscode] = useState(false);
   const [expiry, setExpiry] = useState<SnapExpiryOption>('7d');
 
+  // Optional in-modal photo picker for direct Reply / Friend Snap flows (no need to bounce to Home Screen)
+  const [localPhoto, setLocalPhoto] = useState<{
+    blob: Blob;
+    width: number;
+    height: number;
+    previewUrl: string;
+  } | null>(null);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<{
@@ -92,12 +120,61 @@ export function SendSnapModal({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Sync recipient & default privacy whenever target friend / modal open state changes
+  useEffect(() => {
+    if (!isOpen) return;
+    if (targetIsAcceptedFriend && targetUid) {
+      setVisibility('friends_only');
+      setSelectedFriendUids([targetUid]);
+    } else if (replyTarget) {
+      setVisibility('passcode_link');
+      setSelectedFriendUids([]);
+    }
+  }, [isOpen, targetUid, targetIsAcceptedFriend, replyTarget]);
+
+  // Clean up local preview object URL when changed or unmounted
+  useEffect(() => {
+    const url = localPhoto?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [localPhoto?.previewUrl]);
+
+  const effectiveBlob = localPhoto?.blob ?? imageBlob;
+  const effectiveWidth = localPhoto?.width ?? imageWidth;
+  const effectiveHeight = localPhoto?.height ?? imageHeight;
+  const effectivePreviewUrl = localPhoto?.previewUrl ?? previewUrl;
+
   const gridInfo = useMemo(
-    () => computeAspectGrid(imageWidth || 1200, imageHeight || 900, targetPieces),
-    [imageWidth, imageHeight, targetPieces]
+    () => computeAspectGrid(effectiveWidth || 1200, effectiveHeight || 900, targetPieces),
+    [effectiveWidth, effectiveHeight, targetPieces]
   );
 
-  if (!isOpen || !imageBlob || !senderProfile) return null;
+  if (!isOpen || !senderProfile) return null;
+
+  const handleLocalFilePicked = async (file: File | undefined | null) => {
+    if (!file) return;
+    const validationErr = validateImageFile(file);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError(null);
+    setPickingPhoto(true);
+    try {
+      const processed = await ingestImageBlob(file, file.name);
+      setLocalPhoto({
+        blob: processed.blob,
+        width: processed.width,
+        height: processed.height,
+        previewUrl: processed.previewUrl,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to read that photo.');
+    } finally {
+      setPickingPhoto(false);
+    }
+  };
 
   const toggleFriend = (uid: string) => {
     setSelectedFriendUids((prev) => {
@@ -113,6 +190,10 @@ export function SendSnapModal({
 
   const handleSend = async () => {
     setError(null);
+    if (!effectiveBlob) {
+      setError('Take or choose a photo first to send your Mystery Snap.');
+      return;
+    }
     if (visibility === 'friends_only' && selectedFriendUids.length === 0) {
       setError('Pick at least one friend, or switch to Passcode Link / Public Link.');
       return;
@@ -130,7 +211,7 @@ export function SendSnapModal({
 
       const res = await createMysterySnap({
         sender: senderProfile,
-        imageBlob,
+        imageBlob: effectiveBlob,
         visibility,
         recipientIds: visibility === 'friends_only' ? selectedFriendUids : [],
         recipientNames: visibility === 'friends_only' ? recipientNames : [],
@@ -204,12 +285,47 @@ export function SendSnapModal({
       }}
     >
       <div className="send-snap-modal">
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="sr-only"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+          onChange={(e) => {
+            void handleLocalFilePicked(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={cameraInputRef}
+          type="file"
+          className="sr-only"
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => {
+            void handleLocalFilePicked(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+
         <div className="send-snap-header">
           <div className="send-snap-title-wrap">
             <span className="send-snap-badge">
-              <Sparkles size={13} /> Mystery Snap
+              <Sparkles size={13} />{' '}
+              {replyTarget
+                ? isReplyFlow
+                  ? `Replying to ${replyTarget.name}`
+                  : `Snap to ${replyTarget.name}`
+                : 'Mystery Snap'}
             </span>
-            <h2>{createdResult ? 'Snap Ready to Solve!' : 'Send as Mystery Puzzle'}</h2>
+            <h2>
+              {createdResult
+                ? 'Snap Ready to Solve!'
+                : replyTarget && isReplyFlow
+                  ? `Send One Back to ${replyTarget.name}`
+                  : replyTarget
+                    ? `Send a Snap to ${replyTarget.name}`
+                    : 'Send as Mystery Puzzle'}
+            </h2>
           </div>
           <button
             type="button"
@@ -290,19 +406,71 @@ export function SendSnapModal({
           </div>
         ) : (
           <div className="send-snap-body">
-            {/* Compact Photo Preview + Privacy Summary */}
-            <div className="send-snap-preview-strip">
-              {previewUrl && (
-                <img src={previewUrl} alt="Mystery Snap preview" className="send-snap-mini-thumb" />
-              )}
-              <div className="send-snap-mini-meta">
-                <strong>Blind Reveal Puzzle</strong>
-                <span>
-                  {gridInfo.actualCount} pieces ({gridInfo.cols}×{gridInfo.rows}) · Reference Peek
-                  hidden until solved
-                </span>
+            {/* Photo Step: Either pick/take a photo right here (Reply/Direct Snap) or show preview */}
+            {!effectiveBlob ? (
+              <div id="reply-photo-picker" className="reply-photo-picker">
+                <div className="reply-photo-picker-copy">
+                  <strong>
+                    {pickingPhoto
+                      ? 'Preparing your photo…'
+                      : replyTarget
+                        ? `Choose or snap a photo for ${replyTarget.name}`
+                        : 'Choose or snap a photo'}
+                  </strong>
+                  <span>
+                    We’ll cut it into a blind {gridInfo.actualCount}-piece puzzle so they have to
+                    solve it to see what you sent.
+                  </span>
+                </div>
+                <div className="reply-photo-picker-actions">
+                  <button
+                    type="button"
+                    id="btn-reply-take-photo"
+                    className="btn-primary-warm"
+                    disabled={pickingPhoto}
+                    onClick={() => cameraInputRef.current?.click()}
+                  >
+                    <Camera size={15} />
+                    <span>Take Photo</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-reply-choose-photo"
+                    className="btn-secondary-soft"
+                    disabled={pickingPhoto}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={15} />
+                    <span>Choose Photo</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="send-snap-preview-strip">
+                {effectivePreviewUrl && (
+                  <img
+                    src={effectivePreviewUrl}
+                    alt="Mystery Snap preview"
+                    className="send-snap-mini-thumb"
+                  />
+                )}
+                <div className="send-snap-mini-meta">
+                  <strong>Blind Reveal Puzzle</strong>
+                  <span>
+                    {gridInfo.actualCount} pieces ({gridInfo.cols}×{gridInfo.rows}) · Reference
+                    Peek hidden until solved
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-ghost-sm"
+                  disabled={pickingPhoto || sending}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Change
+                </button>
+              </div>
+            )}
 
             {/* 1. Privacy & Access Control Selector */}
             <div className="snap-field-group">
@@ -531,10 +699,18 @@ export function SendSnapModal({
                 id="btn-confirm-send-snap"
                 className="btn-primary-warm"
                 onClick={() => void handleSend()}
-                disabled={sending}
+                disabled={sending || pickingPhoto || !effectiveBlob}
               >
                 <Send size={15} />
-                <span>{sending ? 'Encrypting & Sending…' : 'Create Mystery Snap'}</span>
+                <span>
+                  {sending
+                    ? 'Encrypting & Sending…'
+                    : replyTarget && isReplyFlow
+                      ? `Send Back to ${replyTarget.name}`
+                      : replyTarget && visibility === 'friends_only'
+                        ? `Send to ${replyTarget.name}`
+                        : 'Create Mystery Snap'}
+                </span>
               </button>
             </div>
           </div>

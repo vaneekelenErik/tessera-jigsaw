@@ -27,6 +27,7 @@ interface CompletionModalProps {
   mysteryContext?: ActiveMysterySnapContext;
   user?: User | null;
   myReaction?: string;
+  reactionStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onReact?: (emoji: string) => void;
   onSendSnapBack?: () => void;
   onOpenAuth?: (mode: AuthScreenMode) => void;
@@ -55,6 +56,7 @@ export function CompletionModal({
   mysteryContext,
   user,
   myReaction,
+  reactionStatus = 'idle',
   onReact,
   onSendSnapBack,
   onOpenAuth,
@@ -127,20 +129,36 @@ export function CompletionModal({
               {user ? 'React to this Snap' : 'Sign in to send a reaction & post your time'}
             </span>
             {user ? (
-              <div className="mystery-reaction-row" role="group" aria-label="Emoji reactions">
-                {SNAP_REACTION_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    className={`mystery-emoji-btn${myReaction === emoji ? ' is-selected' : ''}`}
-                    onClick={() => onReact?.(emoji)}
-                    aria-label={`React with ${emoji}`}
-                    aria-pressed={myReaction === emoji}
+              <>
+                <div className="mystery-reaction-row" role="group" aria-label="Emoji reactions">
+                  {SNAP_REACTION_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className={`mystery-emoji-btn${myReaction === emoji ? ' is-selected' : ''}`}
+                      onClick={() => onReact?.(emoji)}
+                      aria-label={`React with ${emoji}`}
+                      aria-pressed={myReaction === emoji}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+                {reactionStatus !== 'idle' && (
+                  <span
+                    className={`mystery-reaction-status is-${reactionStatus}`}
+                    role={reactionStatus === 'error' ? 'alert' : 'status'}
                   >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
+                    {reactionStatus === 'saving'
+                      ? 'Sending reaction…'
+                      : reactionStatus === 'saved' && myReaction
+                        ? `Sent ${myReaction} to ${snap?.senderName || 'sender'}!`
+                        : reactionStatus === 'error'
+                          ? 'Could not save reaction — tap again to retry.'
+                          : ''}
+                  </span>
+                )}
+              </>
             ) : (
               <button
                 type="button"

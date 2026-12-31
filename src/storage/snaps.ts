@@ -465,9 +465,18 @@ export async function updateSnapReaction(params: {
   createdAt?: number;
 }): Promise<void> {
   const ref = doc(db, 'snaps', params.snapId, 'attempts', params.solverId);
+  const cleanEmoji = params.reactionEmoji.trim().slice(0, 12);
+  let baseCreatedAt = params.createdAt ?? 0;
+  if (!baseCreatedAt) {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      throw new Error('attempt_not_found');
+    }
+    baseCreatedAt = (snap.data() as SnapAttemptRecord).createdAt || 0;
+  }
   await updateDoc(ref, {
-    reactionEmoji: params.reactionEmoji.trim().slice(0, 12),
-    completedAt: Math.max(Date.now(), params.createdAt ?? 0),
+    reactionEmoji: cleanEmoji,
+    completedAt: Math.max(Date.now(), baseCreatedAt),
   });
 }
 
@@ -490,4 +499,33 @@ export async function listSnapAttempts(
   });
   list.sort((a, b) => a.elapsedSeconds - b.elapsedSeconds);
   return list;
+}
+
+/**
+ * Live real-time subscription to attempts (solve times & reaction emojis) for a Snap's sender.
+ */
+export function subscribeSnapAttempts(
+  snapId: string,
+  onUpdate: (attempts: SnapAttemptRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'snaps', snapId, 'attempts'),
+    (snapshot) => {
+      const list: SnapAttemptRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as SnapAttemptRecord;
+        if (data) list.push(data);
+      });
+      list.sort((a, b) => b.completedAt - a.completedAt);
+      onUpdate(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `snaps/${snapId}/attempts`);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
 }

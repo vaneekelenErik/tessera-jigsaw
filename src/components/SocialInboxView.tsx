@@ -30,14 +30,47 @@ import {
   buildSnapShareUrl,
   deleteMysterySnap,
   isSnapExpired,
+  subscribeSnapAttempts,
 } from '../storage/snaps';
 import type {
   FriendshipRecord,
   MysterySnapDoc,
   PendingFriendInvite,
   PublicUserProfile,
+  SnapAttemptRecord,
+  SnapReplyTarget,
 } from '../types/social';
 import type { AuthScreenMode } from './AuthScreen';
+import { formatDuration } from './CompletionModal';
+
+function SentSnapActivity({ snapId }: { snapId: string }) {
+  const [attempts, setAttempts] = useState<SnapAttemptRecord[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeSnapAttempts(snapId, setAttempts, () => {});
+    return () => unsub();
+  }, [snapId]);
+
+  if (attempts.length === 0) {
+    return <span className="snap-sent-waiting">Waiting for solve…</span>;
+  }
+
+  return (
+    <div className="snap-sent-attempts" aria-label="Solves and reactions">
+      {attempts.map((att) => (
+        <span key={att.solverId} className="snap-attempt-chip">
+          {att.reactionEmoji && (
+            <span className="snap-attempt-emoji" aria-label={`Reacted ${att.reactionEmoji}`}>
+              {att.reactionEmoji}
+            </span>
+          )}
+          <span className="snap-attempt-name">{att.solverName}</span>
+          <span className="snap-attempt-time mono-num">{formatDuration(att.elapsedSeconds)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
 
 interface SocialInboxViewProps {
   user: User | null;
@@ -51,7 +84,7 @@ interface SocialInboxViewProps {
   onDeclinePendingInvite?: () => void;
   onProfileUpdated: (next: PublicUserProfile) => void;
   onOpenSnap: (snap: MysterySnapDoc) => void;
-  onComposeSnapToFriend: (friendUid: string) => void;
+  onComposeSnapToFriend: (friend: SnapReplyTarget) => void;
   onOpenAuth: (mode: AuthScreenMode) => void;
 }
 
@@ -355,7 +388,7 @@ export function SocialInboxView({
             </div>
           ) : (
             <div className="snap-sent-list">
-              {sentSnaps.map((snap) => {
+              {sentSnaps.map((snap, idx) => {
                 const expired = isSnapExpired(snap);
                 const url = buildSnapShareUrl(snap.id);
                 return (
@@ -376,6 +409,7 @@ export function SocialInboxView({
                           ? `To: ${snap.recipientNames.join(', ') || 'Friends'}`
                           : snap.teaserHint || 'Mystery link drop'}
                       </span>
+                      {idx < 15 && <SentSnapActivity snapId={snap.id} />}
                     </div>
 
                     <div className="snap-sent-actions">
@@ -543,7 +577,13 @@ export function SocialInboxView({
                     <button
                       type="button"
                       className="btn-secondary-soft"
-                      onClick={() => onComposeSnapToFriend(peer.uid)}
+                      onClick={() =>
+                        onComposeSnapToFriend({
+                          uid: peer.uid,
+                          name: peer.displayName,
+                          handle: peer.handle,
+                        })
+                      }
                     >
                       <Send size={13} />
                       <span>Snap</span>

@@ -94,4 +94,10 @@ export interface ActiveMysterySnapContext {
   isSenderPreview: boolean;
 }
 
+export interface SnapReplyTarget {
+  uid: string;
+  name: string;
+  handle: string;
+}
+
 export const SNAP_REACTION_EMOJIS = ['😂', '❤️', '🔥', '😮', '👏', '🥰'] as const;
