@@ -327,6 +327,7 @@ export function StudioView({
       onStartNewPuzzle({
         imageBlob: processed.blob,
         thumbnailBlob: clueBlob,
+        sampleUrl: daily.solutionUrl,
         title: localizedTitle,
         width: processed.width,
         height: processed.height,

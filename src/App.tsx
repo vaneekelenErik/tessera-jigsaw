@@ -96,6 +96,7 @@ interface ActiveSession {
   baked: BakedPuzzleAtlasResult;
   initialState: PuzzleState;
   isSavedToCloud: boolean;
+  isCloudSaving?: boolean;
   unsavedMeta?: UnsavedPuzzleMeta;
   mysteryContext?: ActiveMysterySnapContext;
   mysteryBlob?: Blob;
@@ -666,44 +667,62 @@ export function App() {
     if (syncingUnsavedIdRef.current === session.id) return;
 
     syncingUnsavedIdRef.current = session.id;
+    const sessionId = session.id;
     const meta = session.unsavedMeta;
-    const currentState =
-      latestStateRef.current?.id === session.id
+    const initialSnapState =
+      latestStateRef.current?.id === sessionId
         ? latestStateRef.current
         : session.initialState;
 
-    void createCloudPuzzle({
+    const saveParams = {
       uid: user.uid,
-      id: session.id,
+      id: sessionId,
       title: session.title,
       imageBlob: meta.imageBlob,
       thumbnailBlob: meta.thumbnailBlob,
       sampleUrl: meta.sampleUrl,
       width: meta.width,
       height: meta.height,
-      initialState: currentState,
-    })
+      initialState: initialSnapState,
+    };
+
+    const runSaveWithRetry = async () => {
+      try {
+        await createCloudPuzzle(saveParams);
+      } catch {
+        await new Promise((r) => window.setTimeout(r, 450));
+        await createCloudPuzzle(saveParams);
+      }
+    };
+
+    void runSaveWithRetry()
       .then(() => {
+        const latest = latestStateRef.current;
+        if (latest && latest.id === sessionId && latest !== initialSnapState) {
+          void saveCloudPuzzleStateImmediate(latest).catch(() => {
+            // Subsequent moves will sync normally
+          });
+        }
         setSession((prev) => {
-          if (!prev || prev.id !== session.id) return prev;
+          if (!prev || prev.id !== sessionId) return prev;
           return {
             ...prev,
             isSavedToCloud: true,
+            isCloudSaving: false,
             unsavedMeta: undefined,
           };
         });
       })
       .catch((err) => {
-        console.error('[Tessera] Deferred cloud puzzle save failed:', err);
-        failedCloudSaveIdsRef.current.add(session.id);
-        setAuthAlert({
-          message: t('app.saveActiveError'),
-          needsStandaloneBrowser: false,
-          standaloneUrl: getStandaloneBrowserUrl(),
+        console.error('[Tessera] Background cloud puzzle save failed:', err);
+        failedCloudSaveIdsRef.current.add(sessionId);
+        setSession((prev) => {
+          if (!prev || prev.id !== sessionId) return prev;
+          return { ...prev, isCloudSaving: false };
         });
       })
       .finally(() => {
-        if (syncingUnsavedIdRef.current === session.id) {
+        if (syncingUnsavedIdRef.current === sessionId) {
           syncingUnsavedIdRef.current = null;
         }
       });
@@ -806,47 +825,17 @@ export function App() {
       }
 
       const activeUser = auth.currentUser;
-      let savedToCloud = false;
-      const cloudSafeSampleUrl = config.sampleUrl?.startsWith('/samples/')
-        ? config.sampleUrl
-        : undefined;
+      const cloudSafeSampleUrl =
+        config.sampleUrl &&
+        /^\/(?:samples|image-bank|daily-wasgij)\/[A-Za-z0-9._-]+$/.test(config.sampleUrl) &&
+        !config.sampleUrl.includes('..')
+          ? config.sampleUrl
+          : undefined;
 
-      if (activeUser) {
-        setProgressInfo({ percent: 94, message: t('app.savingLibrary') });
-        const saveParams = {
-          uid: activeUser.uid,
-          id,
-          title: config.title,
-          imageBlob: config.imageBlob,
-          thumbnailBlob:
-            config.mode === 'wasgij' && config.wasgijMeta?.clueImageBlob
-              ? config.wasgijMeta.clueImageBlob
-              : config.thumbnailBlob,
-          sampleUrl: cloudSafeSampleUrl,
-          width: config.width,
-          height: config.height,
-          initialState,
-        };
-        try {
-          await createCloudPuzzle(saveParams);
-          savedToCloud = true;
-        } catch (firstErr) {
-          // One quick retry for transient mobile network / token hiccups
-          try {
-            await new Promise((r) => window.setTimeout(r, 400));
-            await createCloudPuzzle(saveParams);
-            savedToCloud = true;
-          } catch (retryErr) {
-            console.error('[Tessera] Cloud puzzle save failed at 94%:', firstErr, retryErr);
-            failedCloudSaveIdsRef.current.add(id);
-            setAuthAlert({
-              message: t('app.saveActiveError'),
-              needsStandaloneBrowser: false,
-              standaloneUrl: getStandaloneBrowserUrl(),
-            });
-          }
-        }
-      }
+      const cloudThumbBlob =
+        config.mode === 'wasgij' && config.wasgijMeta?.clueImageBlob
+          ? config.wasgijMeta.clueImageBlob
+          : config.thumbnailBlob;
 
       const imageUrl = URL.createObjectURL(config.imageBlob);
       const wasgijContext: ActiveWasgijContext | undefined =
@@ -863,6 +852,7 @@ export function App() {
 
       latestStateRef.current = initialState;
 
+      // Launch immediately with zero 94% cloud-save hang; background effect syncs to Firestore
       setSession((prev) => {
         disposeSessionResources(prev);
         return {
@@ -871,16 +861,15 @@ export function App() {
           imageUrl,
           baked,
           initialState,
-          isSavedToCloud: savedToCloud,
-          unsavedMeta: savedToCloud
-            ? undefined
-            : {
-                imageBlob: config.imageBlob,
-                thumbnailBlob: config.thumbnailBlob,
-                sampleUrl: cloudSafeSampleUrl,
-                width: config.width,
-                height: config.height,
-              },
+          isSavedToCloud: false,
+          isCloudSaving: Boolean(activeUser),
+          unsavedMeta: {
+            imageBlob: config.imageBlob,
+            thumbnailBlob: cloudThumbBlob,
+            sampleUrl: cloudSafeSampleUrl,
+            width: config.width,
+            height: config.height,
+          },
           wasgijContext,
           wasgijMeta: config.wasgijMeta,
           aiMeta: config.aiMeta,
@@ -1385,7 +1374,9 @@ export function App() {
     }
   };
 
-  const hasUnsavedPuzzle = Boolean(session && !session.isSavedToCloud && !session.mysteryContext);
+  const hasUnsavedPuzzle = Boolean(
+    session && !session.isSavedToCloud && !session.isCloudSaving && !session.mysteryContext
+  );
   const showEnvelopeModal = Boolean(pendingSnapId || envelopeSnap);
   const envelopeAlreadyFriends = Boolean(
     envelopeSnap &&
@@ -1417,6 +1408,7 @@ export function App() {
           authBusy={authBusy}
           savedCount={library.length}
           isSavedToCloud={session.isSavedToCloud}
+          isCloudSaving={session.isCloudSaving}
           mysteryContext={session.mysteryContext}
           wasgijContext={session.wasgijContext}
           aiMeta={session.aiMeta}

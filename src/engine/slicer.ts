@@ -87,21 +87,22 @@ function computeDimensions(
   const pieceHeight = Math.round(pieceWidth / ((imageWidth / cols) / (imageHeight / rows)));
   const maxPieceDim = Math.max(pieceWidth, pieceHeight);
 
-  // Compact tray thumbnail atlas (used only for ~66px-74px tray tiles & drag ghosts)
-  const targetThumbMax = totalPieces > 400 ? 88 : totalPieces > 200 ? 104 : 118;
+  // High-DPI tray thumbnail atlas (crisp Retina tray tiles & drag ghosts even at 400-800 pieces)
+  const targetThumbMax = totalPieces > 450 ? 116 : totalPieces > 200 ? 124 : 136;
   const thumbScale = targetThumbMax / maxPieceDim;
-  const thumbCellW = Math.max(36, Math.round(pieceWidth * thumbScale));
-  const thumbCellH = Math.max(36, Math.round(pieceHeight * thumbScale));
+  const thumbCellW = Math.max(44, Math.round(pieceWidth * thumbScale));
+  const thumbCellH = Math.max(44, Math.round(pieceHeight * thumbScale));
 
-  // Crisp Bézier mask+bevel atlas (keeps total VRAM tiny while keeping curves razor-smooth at 300% zoom)
+  // High-resolution Bézier mask+bevel atlas (keeps cutout curves & bevels crisp at 300% zoom
+  // while capping GPU mipmapped VRAM safely under iOS Safari limits even at 800 pieces)
   let targetMaskMax = 208;
-  if (totalPieces > 500) targetMaskMax = 112;
-  else if (totalPieces > 300) targetMaskMax = 136;
-  else if (totalPieces > 150) targetMaskMax = 164;
+  if (totalPieces > 500) targetMaskMax = 136;
+  else if (totalPieces > 300) targetMaskMax = 152;
+  else if (totalPieces > 150) targetMaskMax = 176;
 
   const maskScale = targetMaskMax / maxPieceDim;
-  const maskCellW = Math.max(48, Math.round(pieceWidth * maskScale));
-  const maskCellH = Math.max(48, Math.round(pieceHeight * maskScale));
+  const maskCellW = Math.max(64, Math.round(pieceWidth * maskScale));
+  const maskCellH = Math.max(64, Math.round(pieceHeight * maskScale));
 
   return {
     pieceWidth,

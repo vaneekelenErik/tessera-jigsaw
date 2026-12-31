@@ -104,7 +104,7 @@ const PieceThumb = memo(function PieceThumb({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const size = TILE_SIZE - 8;
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
@@ -113,6 +113,8 @@ const PieceThumb = memo(function PieceThumb({
     if (!ctx) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, size, size);
 
     const scale = Math.min((size - 6) / frame.w, (size - 6) / frame.h);

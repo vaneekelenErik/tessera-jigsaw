@@ -38,7 +38,7 @@ export function FloatingPieceGhost({
     const canvas = canvasRef.current;
     if (!canvas || !frame || !atlas) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(GHOST_SIZE * dpr);
     canvas.height = Math.round(GHOST_SIZE * dpr);
 

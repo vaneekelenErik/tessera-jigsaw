@@ -291,8 +291,13 @@ class FirestorePhotoStorageProvider implements PhotoStorageProvider {
       // Local IndexedDB cache is optional when syncing to Firestore
     }
 
-    // Built-in sample photos store only their relative path (0 Firestore photo bytes)
-    if (req.sampleUrl && req.sampleUrl.startsWith('/samples/')) {
+    // Built-in static library & daily Wasgij photos store only their relative path (0 Firestore photo bytes)
+    const isBuiltInStaticPath =
+      typeof req.sampleUrl === 'string' &&
+      /^\/(?:samples|image-bank|daily-wasgij)\/[A-Za-z0-9._-]+$/.test(req.sampleUrl) &&
+      !req.sampleUrl.includes('..');
+
+    if (isBuiltInStaticPath && req.sampleUrl) {
       let thumbDataUrl = '';
       try {
         if (req.thumbnailBlob) {

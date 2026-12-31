@@ -90,7 +90,7 @@ service cloud.firestore {
           (kind == 'sample'
             && source.size() >= 10
             && source.size() <= 128
-            && source.matches('^/samples/[A-Za-z0-9._-]+$')
+            && source.matches('^/(samples|image-bank|daily-wasgij)/[A-Za-z0-9._-]+$')
             && !source.matches('.*\\.\\..*'))
           || (kind == 'firestore_photo' && source.size() >= 1 && source.size() <= 80)
           || (kind == 'r2_url' && isValidHttpsUrl(source))

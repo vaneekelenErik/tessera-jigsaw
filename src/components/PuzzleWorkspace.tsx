@@ -62,6 +62,7 @@ interface PuzzleWorkspaceProps {
   authBusy: boolean;
   savedCount: number;
   isSavedToCloud: boolean;
+  isCloudSaving?: boolean;
   mysteryContext?: ActiveMysterySnapContext;
   wasgijContext?: ActiveWasgijContext;
   aiMeta?: AiPuzzleMeta;
@@ -91,6 +92,7 @@ export function PuzzleWorkspace({
   authBusy,
   savedCount,
   isSavedToCloud,
+  isCloudSaving = false,
   mysteryContext,
   wasgijContext,
   aiMeta,
@@ -226,11 +228,15 @@ export function PuzzleWorkspace({
     return () => window.clearTimeout(timer);
   }, [user, isSavedToCloud, isIntroActive, mysteryContext]);
 
-  // Confirm with a calm toast when a guest puzzle finishes syncing after signing in
+  // Confirm with a calm toast only when a guest puzzle finishes syncing after signing in
+  const startedAsGuestRef = useRef(!user);
   useEffect(() => {
     if (!prevSavedRef.current && isSavedToCloud) {
       setSyncStatus('saved');
-      showToast(t('toast.puzzleSaved'));
+      if (startedAsGuestRef.current) {
+        startedAsGuestRef.current = false;
+        showToast(t('toast.puzzleSaved'));
+      }
     }
     prevSavedRef.current = isSavedToCloud;
   }, [isSavedToCloud, showToast, t]);
@@ -884,7 +890,7 @@ export function PuzzleWorkspace({
               authBusy={authBusy}
               savedCount={savedCount}
               variant="workspace"
-              hasUnsavedPuzzle={!isSavedToCloud && !mysteryContext}
+              hasUnsavedPuzzle={!isSavedToCloud && !isCloudSaving && !mysteryContext}
               showSaveNudge={showSaveNudge}
               onDismissSaveNudge={() => setShowSaveNudge(false)}
               onOpenAuth={onOpenAuth}
@@ -912,7 +918,7 @@ export function PuzzleWorkspace({
             authBusy={authBusy}
             savedCount={savedCount}
             variant="workspace"
-            hasUnsavedPuzzle={!isSavedToCloud && !mysteryContext}
+            hasUnsavedPuzzle={!isSavedToCloud && !isCloudSaving && !mysteryContext}
             showSaveNudge={showSaveNudge}
             onDismissSaveNudge={() => setShowSaveNudge(false)}
             onOpenAuth={onOpenAuth}
@@ -998,24 +1004,28 @@ export function PuzzleWorkspace({
               <span className="hud-sep">·</span>
               <span className="mono-num">{formatDuration(puzzleState.elapsedSeconds)}</span>
               <span className="hud-sep hud-save-sep">·</span>
-              {isSavedToCloud ? (
+              {isSavedToCloud || isCloudSaving ? (
                 <span
-                  className={`hud-sync-pill is-${syncStatus}`}
+                  className={`hud-sync-pill is-${isCloudSaving && !isSavedToCloud ? 'saving' : syncStatus}`}
                   title={
-                    syncStatus === 'saving'
+                    isCloudSaving && !isSavedToCloud
                       ? t('workspace.syncSavingTitle')
-                      : syncStatus === 'error'
-                        ? t('workspace.syncErrorTitle')
-                        : t('workspace.syncSavedTitle')
+                      : syncStatus === 'saving'
+                        ? t('workspace.syncSavingTitle')
+                        : syncStatus === 'error'
+                          ? t('workspace.syncErrorTitle')
+                          : t('workspace.syncSavedTitle')
                   }
                 >
                   <span className="hud-sync-dot" aria-hidden="true" />
                   <span className="hide-xs">
-                    {syncStatus === 'saving'
+                    {isCloudSaving && !isSavedToCloud
                       ? t('common.saving')
-                      : syncStatus === 'error'
-                        ? t('common.paused')
-                        : t('common.saved')}
+                      : syncStatus === 'saving'
+                        ? t('common.saving')
+                        : syncStatus === 'error'
+                          ? t('common.paused')
+                          : t('common.saved')}
                   </span>
                 </span>
               ) : (
