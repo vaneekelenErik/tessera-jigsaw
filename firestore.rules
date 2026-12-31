@@ -26,7 +26,7 @@ rules_version = '2';
 //
 // Collection `snaps` (ID: 128-bit crypto-random capability ID, 16..64 chars) -> Mystery Photo Snap metadata:
 //   senderId (immutable), senderName, senderHandle (verified owned on create),
-//   visibility ('friends_only'|'passcode_link'|'public_link'),
+//   visibility ('friends_only'|'invite_link'|'passcode_link'|'public_link'),
 //   recipientIds (friends_only: 1..7 accepted friend UIDs; link modes: empty []),
 //   recipientNames (same size as recipientIds, each 1..60 chars), pieceCount, rows, cols, rotationEnabled,
 //   allowBlurHint, seed, imageWidth, imageHeight, teaserHint, isEncrypted, passcodeHint, passcodeVerifier,
@@ -58,7 +58,7 @@ rules_version = '2';
 //                              create: solver own doc on unexpired parent (passcode_link verifies sha256(passcodeProof) == passcodeVerifier);
 //                              update: solver own doc on unexpired parent (immutable passcodeProof/snapId/solverId/createdAt);
 //                              delete: solver or parent snap sender
-// `snapPhotos` -> get: authorized strictly via unexpired parent `snaps/{snapId}` with matching senderId & isEncrypted;
+// `snapPhotos` -> get: authorized strictly via unexpired parent `snaps/{snapId}` with matching senderId & isEncrypted (and authenticated for `invite_link`);
 //                 list: denied; create: authenticated sender only when parent snap does not yet exist; update: denied; delete: sender only
 
 service cloud.firestore {
@@ -473,7 +473,7 @@ service cloud.firestore {
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
         && data.senderHandle is string && (data.senderHandle == '' || isValidHandleString(data.senderHandle))
-        && data.visibility is string && data.visibility in ['friends_only', 'passcode_link', 'public_link']
+        && data.visibility is string && data.visibility in ['friends_only', 'invite_link', 'passcode_link', 'public_link']
         && isValidStringListBounded7(data.recipientIds, 128)
         && data.recipientIds.size() == data.recipientIds.toSet().size()
         && isValidStringListBounded7(data.recipientNames, 60)
@@ -499,6 +499,16 @@ service cloud.firestore {
         && (
           (data.visibility == 'friends_only'
             && data.recipientIds.size() >= 1
+            && data.isEncrypted == false
+            && data.passcodeHint == ''
+            && data.passcodeVerifier == ''
+            && data.encryptedCaption == ''
+            && data.cryptoSalt == ''
+            && data.cryptoIv == ''
+            && data.captionIv == '')
+          || (data.visibility == 'invite_link'
+            && data.senderHandle != ''
+            && data.recipientIds.size() == 0
             && data.isEncrypted == false
             && data.passcodeHint == ''
             && data.passcodeVerifier == ''
@@ -555,13 +565,14 @@ service cloud.firestore {
         ])
         && data.snapId is string && data.snapId == snapId && snapId.matches('^[A-Za-z0-9_-]{16,64}$')
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
-        && data.visibility is string && data.visibility in ['friends_only', 'passcode_link', 'public_link']
+        && data.visibility is string && data.visibility in ['friends_only', 'invite_link', 'passcode_link', 'public_link']
         && isValidStringListBounded7(data.recipientIds, 128)
         && data.recipientIds.size() == data.recipientIds.toSet().size()
         && data.isEncrypted is bool
         && data.secretCaption is string && data.secretCaption.size() <= 280
         && (
           (data.visibility == 'friends_only' && data.recipientIds.size() >= 1 && data.isEncrypted == false)
+          || (data.visibility == 'invite_link' && data.recipientIds.size() == 0 && data.isEncrypted == false)
           || (data.visibility == 'passcode_link' && data.recipientIds.size() == 0 && data.isEncrypted == true && data.secretCaption == '')
           || (data.visibility == 'public_link' && data.recipientIds.size() == 0 && data.isEncrypted == false)
         )
@@ -622,7 +633,7 @@ service cloud.firestore {
           (data.visibility == 'friends_only'
             && isAuthenticated()
             && (data.senderId == request.auth.uid || request.auth.uid in data.recipientIds))
-          || (data.visibility in ['passcode_link', 'public_link'])
+          || (data.visibility in ['invite_link', 'passcode_link', 'public_link'])
         );
     }
 
@@ -894,7 +905,9 @@ service cloud.firestore {
     match /snapPhotos/{snapId} {
       allow get: if resource != null
         && canAuthUserAccessParentSnap(snapId)
+        && (get(/databases/$(database)/documents/snaps/$(snapId)).data.visibility != 'invite_link' || isAuthenticated())
         && resource.data.senderId == get(/databases/$(database)/documents/snaps/$(snapId)).data.senderId
+        && resource.data.visibility == get(/databases/$(database)/documents/snaps/$(snapId)).data.visibility
         && resource.data.isEncrypted == get(/databases/$(database)/documents/snaps/$(snapId)).data.isEncrypted;
       allow list: if false;
 

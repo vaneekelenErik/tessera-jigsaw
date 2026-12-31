@@ -83,13 +83,14 @@ function parseRouteFromLocation(): {
 } {
   if (typeof window === 'undefined') return { snapId: null, addHandle: null, inviteToken: null };
   const pathname = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+  const rawToken = params.get('invite')?.trim() || null;
+  const validToken = rawToken && /^[A-Za-z0-9_-]{16,64}$/.test(rawToken) ? rawToken : null;
+
   const snapMatch = pathname.match(/^\/s\/([A-Za-z0-9_-]{8,64})\/?$/);
-  if (snapMatch) return { snapId: snapMatch[1], addHandle: null, inviteToken: null };
+  if (snapMatch) return { snapId: snapMatch[1], addHandle: null, inviteToken: validToken };
   const addMatch = pathname.match(/^\/add\/([A-Za-z0-9_-]{3,24})\/?$/);
   if (addMatch) {
-    const params = new URLSearchParams(window.location.search);
-    const rawToken = params.get('invite')?.trim() || null;
-    const validToken = rawToken && /^[A-Za-z0-9_-]{16,64}$/.test(rawToken) ? rawToken : null;
     return { snapId: null, addHandle: normalizeHandle(addMatch[1]), inviteToken: validToken };
   }
   return { snapId: null, addHandle: null, inviteToken: null };
@@ -136,6 +137,9 @@ export function App() {
   // Mystery Envelope & Friend Invite link state
   const initialRoute = parseRouteFromLocation();
   const [pendingSnapId, setPendingSnapId] = useState<string | null>(initialRoute.snapId);
+  const [pendingSnapInviteToken, setPendingSnapInviteToken] = useState<string | null>(
+    initialRoute.snapId ? initialRoute.inviteToken : null
+  );
   const [pendingInvite, setPendingInvite] = useState<PendingFriendInvite | null>(
     initialRoute.addHandle
       ? { handle: initialRoute.addHandle, inviteToken: initialRoute.inviteToken }
@@ -153,6 +157,8 @@ export function App() {
   const syncingUnsavedIdRef = useRef<string | null>(null);
   const cameFromSignedOutInviteRef = useRef(false);
   const autoAcceptingInviteRef = useRef(false);
+  const autoUnwrapSnapAfterAuthRef = useRef(false);
+  const autoUnwrapTriggeredForRef = useRef<string | null>(null);
   const myMysteryReactionRef = useRef<string>('');
   const attemptWriteChainRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -649,6 +655,16 @@ export function App() {
     setUnlockError(null);
 
     try {
+      // If this Snap came bundled with a friend invite token (?invite=...), connect as friends automatically
+      if (pendingSnapInviteToken && profile && envelopeSnap.senderId !== profile.uid) {
+        try {
+          await acceptFriendInviteByToken(profile, pendingSnapInviteToken);
+        } catch {
+          // Non-fatal if already friends or token was rotated; still unwrap the Snap
+        }
+        setPendingSnapInviteToken(null);
+      }
+
       const { imageBlob, secretCaption, passcodeProof } = await unlockMysterySnapMedia(
         envelopeSnap,
         passcode
@@ -735,7 +751,10 @@ export function App() {
       });
 
       setPendingSnapId(null);
+      setPendingSnapInviteToken(null);
       setEnvelopeSnap(null);
+      autoUnwrapSnapAfterAuthRef.current = false;
+      autoUnwrapTriggeredForRef.current = null;
       clearRouteUrl();
     } catch (err) {
       setUnlockError(
@@ -745,6 +764,30 @@ export function App() {
       setUnlockingSnap(false);
     }
   };
+
+  const handleSignInToUnwrapSnap = (mode: AuthScreenMode) => {
+    autoUnwrapSnapAfterAuthRef.current = true;
+    handleOpenAuthScreen(mode);
+  };
+
+  // Auto-connect & unwrap immediately after signing in from a Snap Invite / Private Snap envelope
+  useEffect(() => {
+    if (
+      !autoUnwrapSnapAfterAuthRef.current ||
+      !user ||
+      !profile ||
+      !envelopeSnap ||
+      unlockingSnap ||
+      envelopeSnap.visibility === 'passcode_link'
+    ) {
+      return;
+    }
+    if (autoUnwrapTriggeredForRef.current === envelopeSnap.id) return;
+    autoUnwrapTriggeredForRef.current = envelopeSnap.id;
+    autoUnwrapSnapAfterAuthRef.current = false;
+    void handleUnlockEnvelopeSnap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, profile, envelopeSnap, unlockingSnap]);
 
   const handleMysteryComplete = (elapsedSeconds: number) => {
     const mysteryCtx = session?.mysteryContext;
@@ -1020,6 +1063,20 @@ export function App() {
 
   const hasUnsavedPuzzle = Boolean(session && !session.isSavedToCloud && !session.mysteryContext);
   const showEnvelopeModal = Boolean(pendingSnapId || envelopeSnap);
+  const envelopeAlreadyFriends = Boolean(
+    envelopeSnap &&
+      user &&
+      friendships.some(
+        (f) => f.status === 'accepted' && f.participants.includes(envelopeSnap.senderId)
+      )
+  );
+  const authInviteSnapSender =
+    envelopeSnap && (envelopeSnap.visibility === 'invite_link' || Boolean(pendingSnapInviteToken))
+      ? {
+          name: envelopeSnap.senderName,
+          handle: envelopeSnap.senderHandle || undefined,
+        }
+      : null;
 
   return (
     <>
@@ -1087,16 +1144,22 @@ export function App() {
           loading={envelopeLoading}
           loadError={envelopeError}
           requiresSignIn={envelopeRequiresAuth}
+          hasFriendInvite={Boolean(pendingSnapInviteToken)}
+          alreadyFriendsWithSender={envelopeAlreadyFriends}
           user={user}
           unlocking={unlockingSnap}
           unlockError={unlockError}
           onUnlock={(passcode) => void handleUnlockEnvelopeSnap(passcode)}
           onOpenAuth={handleOpenAuthScreen}
+          onSignInToUnwrap={handleSignInToUnwrapSnap}
           onClose={() => {
             setPendingSnapId(null);
+            setPendingSnapInviteToken(null);
             setEnvelopeSnap(null);
             setEnvelopeError(null);
             setUnlockError(null);
+            autoUnwrapSnapAfterAuthRef.current = false;
+            autoUnwrapTriggeredForRef.current = null;
             clearRouteUrl();
           }}
         />
@@ -1109,6 +1172,7 @@ export function App() {
         authAlert={authAlert}
         hasUnsavedPuzzle={hasUnsavedPuzzle}
         inviteFromHandle={pendingInvite?.handle ?? null}
+        inviteSnapSender={authInviteSnapSender}
         onChangeMode={(nextMode) => {
           setAuthAlert(null);
           setAuthScreenMode(nextMode);

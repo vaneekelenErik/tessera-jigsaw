@@ -9,6 +9,7 @@ import {
   LogIn,
   RotateCw,
   Sparkles,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -21,11 +22,14 @@ interface MysteryEnvelopeModalProps {
   loading: boolean;
   loadError: string | null;
   requiresSignIn: boolean;
+  hasFriendInvite?: boolean;
+  alreadyFriendsWithSender?: boolean;
   user: User | null;
   unlocking: boolean;
   unlockError: string | null;
   onUnlock: (passcode?: string) => void;
   onOpenAuth: (mode: AuthScreenMode) => void;
+  onSignInToUnwrap?: (mode: AuthScreenMode) => void;
   onClose: () => void;
 }
 
@@ -34,25 +38,41 @@ export function MysteryEnvelopeModal({
   loading,
   loadError,
   requiresSignIn,
+  hasFriendInvite = false,
+  alreadyFriendsWithSender = false,
   user,
   unlocking,
   unlockError,
   onUnlock,
   onOpenAuth,
+  onSignInToUnwrap,
   onClose,
 }: MysteryEnvelopeModalProps) {
   const [passcode, setPasscode] = useState('');
 
   const expired = snap ? isSnapExpired(snap) : false;
   const needsPasscode = Boolean(snap && (snap.isEncrypted || snap.visibility === 'passcode_link'));
+  const isInviteSnap = Boolean(snap && (snap.visibility === 'invite_link' || hasFriendInvite));
+  const isSenderOwn = Boolean(user && snap && user.uid === snap.senderId);
+  const needsAccountToUnwrap = Boolean(snap && snap.visibility === 'invite_link' && !user);
+  const willConnectAsFriends = Boolean(
+    user && snap && isInviteSnap && hasFriendInvite && !alreadyFriendsWithSender && !isSenderOwn
+  );
 
   const visibilityBadge = snap
     ? snap.visibility === 'friends_only'
       ? { icon: <Users size={13} />, label: 'Private · Friends Only' }
-      : snap.visibility === 'passcode_link'
-        ? { icon: <KeyRound size={13} />, label: 'Passcode Protected · E2E Encrypted' }
-        : { icon: <Globe size={13} />, label: 'Shared Mystery Link' }
+      : snap.visibility === 'invite_link'
+        ? { icon: <UserPlus size={13} />, label: 'Mystery Snap + Friend Invite' }
+        : snap.visibility === 'passcode_link'
+          ? { icon: <KeyRound size={13} />, label: 'Passcode Protected · E2E Encrypted' }
+          : { icon: <Globe size={13} />, label: 'Shared Mystery Link' }
     : null;
+
+  const triggerSignInToUnwrap = (mode: AuthScreenMode) => {
+    if (onSignInToUnwrap) onSignInToUnwrap(mode);
+    else onOpenAuth(mode);
+  };
 
   return (
     <div className="modal-backdrop is-envelope" role="dialog" aria-modal="true" aria-label="Mystery Snap Envelope">
@@ -89,7 +109,7 @@ export function MysteryEnvelopeModal({
               type="button"
               id="btn-envelope-signin"
               className="btn-primary-warm"
-              onClick={() => onOpenAuth('login')}
+              onClick={() => triggerSignInToUnwrap('login')}
             >
               <LogIn size={16} />
               <span>Sign In with Google</span>
@@ -115,15 +135,25 @@ export function MysteryEnvelopeModal({
             className="envelope-ready"
             onSubmit={(e) => {
               e.preventDefault();
+              if (needsAccountToUnwrap) {
+                triggerSignInToUnwrap('signup');
+                return;
+              }
               onUnlock(needsPasscode ? passcode : undefined);
             }}
           >
             <div className="envelope-seal">
-              {needsPasscode ? <KeyRound size={26} /> : <Sparkles size={26} />}
+              {needsPasscode ? (
+                <KeyRound size={26} />
+              ) : isInviteSnap ? (
+                <UserPlus size={26} />
+              ) : (
+                <Sparkles size={26} />
+              )}
             </div>
 
             {visibilityBadge && (
-              <span className="envelope-vis-badge">
+              <span className={`envelope-vis-badge${snap.visibility === 'invite_link' ? ' is-invite' : ''}`}>
                 {visibilityBadge.icon}
                 <span>{visibilityBadge.label}</span>
               </span>
@@ -142,6 +172,11 @@ export function MysteryEnvelopeModal({
             )}
 
             <div className="envelope-meta-pills">
+              {snap.senderHandle && (
+                <span className="envelope-pill">
+                  <span>@{snap.senderHandle}</span>
+                </span>
+              )}
               <span className="envelope-pill">
                 <Grid3x3 size={13} />
                 <span>
@@ -175,21 +210,74 @@ export function MysteryEnvelopeModal({
               </div>
             )}
 
-            {unlockError && (
-              <div className="studio-alert is-error" role="alert">
-                <span>{unlockError}</span>
-              </div>
-            )}
+            {needsAccountToUnwrap ? (
+              <>
+                <div className="envelope-invite-callout">
+                  <p>
+                    Create a free Tessera account with Google to connect with{' '}
+                    <strong>{snap.senderName}</strong> as friends and unwrap this mystery photo
+                    right away.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="btn-envelope-signup-unwrap"
+                  className="btn-primary-warm envelope-unwrap-btn"
+                  onClick={() => triggerSignInToUnwrap('signup')}
+                >
+                  <UserPlus size={16} />
+                  <span>Sign up with Google & Unwrap</span>
+                </button>
+                <div className="envelope-auth-switch">
+                  <span>Already have an account?</span>
+                  <button
+                    type="button"
+                    id="btn-envelope-login-unwrap"
+                    className="auth-inline-switch"
+                    onClick={() => triggerSignInToUnwrap('login')}
+                  >
+                    Log in & unwrap
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {willConnectAsFriends && (
+                  <div className="envelope-invite-callout">
+                    <p>
+                      Unwrapping will also add <strong>{snap.senderName}</strong> to your friends
+                      list so you can send Snaps back & forth!
+                    </p>
+                  </div>
+                )}
 
-            <button
-              type="submit"
-              id="btn-unwrap-mystery-snap"
-              className="btn-primary-warm envelope-unwrap-btn"
-              disabled={unlocking || (needsPasscode && passcode.trim().length < 1)}
-            >
-              <Sparkles size={16} />
-              <span>{unlocking ? 'Decrypting & Slicing…' : 'Unwrap & Solve Blind'}</span>
-            </button>
+                {unlockError && (
+                  <div className="studio-alert is-error" role="alert">
+                    <span>{unlockError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  id="btn-unwrap-mystery-snap"
+                  className="btn-primary-warm envelope-unwrap-btn"
+                  disabled={unlocking || (needsPasscode && passcode.trim().length < 1)}
+                >
+                  {willConnectAsFriends ? <UserPlus size={16} /> : <Sparkles size={16} />}
+                  <span>
+                    {unlocking
+                      ? needsPasscode
+                        ? 'Decrypting & Slicing…'
+                        : willConnectAsFriends
+                          ? 'Connecting & Unwrapping…'
+                          : 'Unwrapping & Slicing…'
+                      : willConnectAsFriends
+                        ? `Connect with ${snap.senderName} & Unwrap`
+                        : 'Unwrap & Solve Blind'}
+                  </span>
+                </button>
+              </>
+            )}
           </form>
         )}
       </div>

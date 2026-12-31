@@ -262,6 +262,8 @@ export function SocialInboxView({
   const visibilityIcon = (v: MysterySnapDoc['visibility']) =>
     v === 'friends_only' ? (
       <Users size={12} />
+    ) : v === 'invite_link' ? (
+      <UserPlus size={12} />
     ) : v === 'passcode_link' ? (
       <KeyRound size={12} />
     ) : (
@@ -269,7 +271,26 @@ export function SocialInboxView({
     );
 
   const visibilityLabel = (v: MysterySnapDoc['visibility']) =>
-    v === 'friends_only' ? 'Friends Only' : v === 'passcode_link' ? 'Passcode' : 'Public Link';
+    v === 'friends_only'
+      ? 'Friends Only'
+      : v === 'invite_link'
+        ? 'Snap Invite'
+        : v === 'passcode_link'
+          ? 'Passcode'
+          : 'Public Link';
+
+  const handleCopySentSnapLink = async (snap: MysterySnapDoc) => {
+    try {
+      let url = buildSnapShareUrl(snap.id);
+      if (snap.visibility === 'invite_link' && profile?.handle) {
+        const token = await getOrCreateFriendInviteToken(profile);
+        url = buildSnapShareUrl(snap.id, token);
+      }
+      await copyText(snap.id, url);
+    } catch {
+      await copyText(snap.id, buildSnapShareUrl(snap.id));
+    }
+  };
 
   return (
     <section className="social-inbox-layout" aria-label="Mystery Snap Inbox and Friends">
@@ -390,7 +411,6 @@ export function SocialInboxView({
             <div className="snap-sent-list">
               {sentSnaps.map((snap, idx) => {
                 const expired = isSnapExpired(snap);
-                const url = buildSnapShareUrl(snap.id);
                 return (
                   <div key={snap.id} className={`snap-sent-item${expired ? ' is-expired' : ''}`}>
                     <div className="snap-sent-info">
@@ -407,7 +427,9 @@ export function SocialInboxView({
                       <span className="snap-sent-dest">
                         {snap.visibility === 'friends_only'
                           ? `To: ${snap.recipientNames.join(', ') || 'Friends'}`
-                          : snap.teaserHint || 'Mystery link drop'}
+                          : snap.visibility === 'invite_link'
+                            ? snap.teaserHint || 'Snap + Friend Invite link'
+                            : snap.teaserHint || 'Mystery link drop'}
                       </span>
                       {idx < 15 && <SentSnapActivity snapId={snap.id} />}
                     </div>
@@ -417,8 +439,12 @@ export function SocialInboxView({
                         <button
                           type="button"
                           className="btn-ghost-sm"
-                          onClick={() => void copyText(snap.id, url)}
-                          title="Copy Snap link"
+                          onClick={() => void handleCopySentSnapLink(snap)}
+                          title={
+                            snap.visibility === 'invite_link'
+                              ? 'Copy Snap Invite link'
+                              : 'Copy Snap link'
+                          }
                         >
                           {copiedId === snap.id ? <Check size={14} /> : <Copy size={14} />}
                           <span>{copiedId === snap.id ? 'Copied' : 'Link'}</span>

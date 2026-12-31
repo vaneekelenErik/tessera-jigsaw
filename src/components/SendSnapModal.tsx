@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Upload,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -91,7 +92,9 @@ export function SendSnapModal({
       ? 'friends_only'
       : acceptedFriends.length > 0 && !replyTarget
         ? 'friends_only'
-        : 'passcode_link'
+        : !replyTarget && senderProfile?.handle
+          ? 'invite_link'
+          : 'passcode_link'
   );
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>(
     targetIsAcceptedFriend && targetUid ? [targetUid] : []
@@ -215,7 +218,11 @@ export function SendSnapModal({
       return;
     }
     if (visibility === 'friends_only' && selectedFriendUids.length === 0) {
-      setError('Pick at least one friend, or switch to Passcode Link / Public Link.');
+      setError('Pick at least one friend, or switch to Snap Invite / Passcode Link / Public Link.');
+      return;
+    }
+    if (visibility === 'invite_link' && !senderProfile.handle) {
+      setError('Claim your @handle first so your Snap Invite can automatically connect you as friends.');
       return;
     }
     if (visibility === 'passcode_link' && passcode.trim().length < 4) {
@@ -280,12 +287,17 @@ export function SendSnapModal({
       return;
     }
     const text =
-      createdResult.snap.visibility === 'passcode_link'
-        ? `I sent you a locked ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Ask me for the secret passcode to unlock and solve it.`
-        : `I sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Piece it together to see what I sent.`;
+      createdResult.snap.visibility === 'invite_link'
+        ? `${senderProfile.displayName} sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Create a free account to connect as friends and unwrap it.`
+        : createdResult.snap.visibility === 'passcode_link'
+          ? `I sent you a locked ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Ask me for the secret passcode to unlock and solve it.`
+          : `I sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Piece it together to see what I sent.`;
     try {
       await navigator.share({
-        title: 'Tessera Mystery Snap',
+        title:
+          createdResult.snap.visibility === 'invite_link'
+            ? 'Tessera Mystery Snap Invite'
+            : 'Tessera Mystery Snap',
         text,
         url: createdResult.shareUrl,
       });
@@ -404,6 +416,12 @@ export function SendSnapModal({
                 <strong>{createdResult.snap.recipientNames.join(', ')}</strong>. It’s waiting in
                 their Tessera Inbox — nobody else can open it, even with the link.
               </p>
+            ) : createdResult.snap.visibility === 'invite_link' ? (
+              <p className="send-snap-success-copy">
+                Share this <strong>Snap Invite</strong> link with anyone new! When they sign in
+                with Google, you’ll automatically become friends and they’ll unwrap your{' '}
+                <strong>{createdResult.snap.pieceCount}-piece</strong> Mystery Snap right away.
+              </p>
             ) : createdResult.snap.visibility === 'passcode_link' ? (
               <>
                 <p className="send-snap-success-copy">
@@ -454,7 +472,11 @@ export function SendSnapModal({
                 onClick={() => void handleNativeShare()}
               >
                 <Share2 size={15} />
-                <span>Share Link</span>
+                <span>
+                  {createdResult.snap.visibility === 'invite_link'
+                    ? 'Share Snap Invite'
+                    : 'Share Link'}
+                </span>
               </button>
             </div>
           </div>
@@ -604,6 +626,18 @@ export function SendSnapModal({
                 </button>
                 <button
                   type="button"
+                  id="btn-vis-invite"
+                  role="radio"
+                  aria-checked={visibility === 'invite_link'}
+                  className={`snap-vis-card${visibility === 'invite_link' ? ' is-active' : ''}`}
+                  onClick={() => setVisibility('invite_link')}
+                >
+                  <UserPlus size={16} />
+                  <strong>Snap Invite</strong>
+                  <span>Friend invite + Snap</span>
+                </button>
+                <button
+                  type="button"
                   id="btn-vis-passcode"
                   role="radio"
                   aria-checked={visibility === 'passcode_link'}
@@ -634,7 +668,7 @@ export function SendSnapModal({
               <div className="snap-privacy-panel">
                 {acceptedFriends.length === 0 ? (
                   <div className="snap-empty-friends">
-                    <p>You haven’t added any friends yet.</p>
+                    <p>You haven’t added any friends yet. Try Snap Invite to send a puzzle & invite together!</p>
                     <button
                       type="button"
                       className="btn-secondary-soft"
@@ -667,6 +701,37 @@ export function SendSnapModal({
                         </button>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {visibility === 'invite_link' && (
+              <div className="snap-privacy-panel">
+                {!senderProfile.handle ? (
+                  <div className="snap-empty-friends">
+                    <p>
+                      Claim your <strong>@handle</strong> first so friends who open this Snap
+                      Invite automatically connect with you.
+                    </p>
+                    <button
+                      type="button"
+                      id="btn-invite-claim-handle"
+                      className="btn-secondary-soft"
+                      onClick={() => setHandleStepSkipped(false)}
+                    >
+                      <AtSign size={14} />
+                      <span>Claim @handle</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="snap-invite-info">
+                    <UserPlus size={16} />
+                    <span>
+                      Bundles this Mystery Snap with your <strong>@{senderProfile.handle}</strong>{' '}
+                      friend invite. When they sign in with Google, you instantly become friends and
+                      the puzzle opens right away.
+                    </span>
                   </div>
                 )}
               </div>
@@ -813,17 +878,26 @@ export function SendSnapModal({
                 id="btn-confirm-send-snap"
                 className="btn-primary-warm"
                 onClick={() => void handleSend()}
-                disabled={sending || pickingPhoto || !effectiveBlob}
+                disabled={
+                  sending ||
+                  pickingPhoto ||
+                  !effectiveBlob ||
+                  (visibility === 'invite_link' && !senderProfile.handle)
+                }
               >
                 <Send size={15} />
                 <span>
                   {sending
-                    ? 'Encrypting & Sending…'
-                    : replyTarget && isReplyFlow
-                      ? `Send Back to ${replyTarget.name}`
-                      : replyTarget && visibility === 'friends_only'
-                        ? `Send to ${replyTarget.name}`
-                        : 'Create Mystery Snap'}
+                    ? visibility === 'passcode_link'
+                      ? 'Encrypting & Sending…'
+                      : 'Creating Snap…'
+                    : visibility === 'invite_link'
+                      ? 'Create Snap Invite'
+                      : replyTarget && isReplyFlow
+                        ? `Send Back to ${replyTarget.name}`
+                        : replyTarget && visibility === 'friends_only'
+                          ? `Send to ${replyTarget.name}`
+                          : 'Create Mystery Snap'}
                 </span>
               </button>
             </div>

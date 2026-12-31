@@ -27,6 +27,7 @@ interface AuthScreenProps {
   authAlert: AuthAlertState | null;
   hasUnsavedPuzzle: boolean;
   inviteFromHandle?: string | null;
+  inviteSnapSender?: { name: string; handle?: string } | null;
   onChangeMode: (mode: AuthScreenMode) => void;
   onContinueWithGoogle: () => void;
   onClose: () => void;
@@ -64,6 +65,7 @@ export function AuthScreen({
   authAlert,
   hasUnsavedPuzzle,
   inviteFromHandle,
+  inviteSnapSender,
   onChangeMode,
   onContinueWithGoogle,
   onClose,
@@ -81,7 +83,9 @@ export function AuthScreen({
   if (!isOpen) return null;
 
   const isSignUp = mode === 'signup';
+  const hasSnapInvite = Boolean(inviteSnapSender);
   const hasInvite = Boolean(inviteFromHandle);
+  const hasAnyInvite = hasSnapInvite || hasInvite;
 
   return (
     <div
@@ -113,15 +117,23 @@ export function AuthScreen({
           <span className="auth-screen-wordmark">Tessera</span>
         </div>
 
-        {/* Prominent top Friend Invite banner when arriving via /add/:handle */}
-        {hasInvite && (
+        {/* Prominent top Friend Invite / Snap Invite banner */}
+        {hasSnapInvite && inviteSnapSender ? (
+          <div id="auth-invite-banner" className="auth-invite-pill" role="status">
+            <UserPlus size={14} />
+            <span>
+              Mystery Snap + Invite from <strong>{inviteSnapSender.name}</strong>
+              {inviteSnapSender.handle ? ` (@${inviteSnapSender.handle})` : ''}
+            </span>
+          </div>
+        ) : hasInvite ? (
           <div id="auth-invite-banner" className="auth-invite-pill" role="status">
             <UserPlus size={14} />
             <span>
               Friend invite from <strong>@{inviteFromHandle}</strong>
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Dedicated Sign Up / Log In Switcher */}
         <div className="auth-mode-switcher" role="tablist" aria-label="Account mode">
@@ -150,30 +162,36 @@ export function AuthScreen({
         {/* Contextual Copy */}
         <div className="auth-screen-copy">
           <h2 id="auth-screen-title" className="auth-screen-title">
-            {hasInvite
-              ? `Connect with @${inviteFromHandle}`
-              : isSignUp
-                ? hasUnsavedPuzzle
-                  ? 'Save your puzzle progress'
-                  : 'Create your Tessera account'
-                : 'Welcome back'}
+            {hasSnapInvite && inviteSnapSender
+              ? `Unwrap ${inviteSnapSender.name}’s Mystery Snap`
+              : hasInvite
+                ? `Connect with @${inviteFromHandle}`
+                : isSignUp
+                  ? hasUnsavedPuzzle
+                    ? 'Save your puzzle progress'
+                    : 'Create your Tessera account'
+                  : 'Welcome back'}
           </h2>
           <p className="auth-screen-subtitle">
-            {hasInvite
+            {hasSnapInvite && inviteSnapSender
               ? isSignUp
-                ? 'Continue with Google to accept this friend invite and send private Mystery Photo-Puzzles to each other.'
-                : `Log in with Google to accept @${inviteFromHandle}’s invite right away.`
-              : isSignUp
-                ? hasUnsavedPuzzle
-                  ? 'Sign up in one tap to save your current board, sorting trays, and photo so you never lose your progress.'
-                  : 'Save your photo puzzles, custom trays, and progress automatically across all your devices.'
-                : hasUnsavedPuzzle
-                  ? 'Log in to save your current puzzle and access your saved puzzle library.'
-                  : 'Log in to resume your saved puzzles and sorting trays right where you left off.'}
+                ? `Continue with Google to connect as friends with ${inviteSnapSender.name} and start solving their mystery photo-puzzle right away.`
+                : `Log in with Google to connect with ${inviteSnapSender.name} and unwrap their Mystery Snap immediately.`
+              : hasInvite
+                ? isSignUp
+                  ? 'Continue with Google to accept this friend invite and send private Mystery Photo-Puzzles to each other.'
+                  : `Log in with Google to accept @${inviteFromHandle}’s invite right away.`
+                : isSignUp
+                  ? hasUnsavedPuzzle
+                    ? 'Sign up in one tap to save your current board, sorting trays, and photo so you never lose your progress.'
+                    : 'Save your photo puzzles, custom trays, and progress automatically across all your devices.'
+                  : hasUnsavedPuzzle
+                    ? 'Log in to save your current puzzle and access your saved puzzle library.'
+                    : 'Log in to resume your saved puzzles and sorting trays right where you left off.'}
           </p>
         </div>
 
-        {isSignUp && !hasInvite && (
+        {isSignUp && !hasAnyInvite && (
           <ul className="auth-benefits-list" aria-label="Account benefits">
             <li>
               <Sparkles size={15} />
@@ -231,13 +249,17 @@ export function AuthScreen({
               ? isSignUp
                 ? 'Creating account…'
                 : 'Signing in…'
-              : hasInvite
+              : hasSnapInvite
                 ? isSignUp
-                  ? 'Sign up & accept invite'
-                  : 'Log in & accept invite'
-                : isSignUp
-                  ? 'Sign up with Google'
-                  : 'Sign in with Google'}
+                  ? 'Sign up & unwrap Snap'
+                  : 'Log in & unwrap Snap'
+                : hasInvite
+                  ? isSignUp
+                    ? 'Sign up & accept invite'
+                    : 'Log in & accept invite'
+                  : isSignUp
+                    ? 'Sign up with Google'
+                    : 'Sign in with Google'}
           </span>
         </button>
 

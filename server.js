@@ -45,9 +45,11 @@ const server = http.createServer((req, res) => {
   }
 
   let reqPath = '/';
+  let hasInviteParam = false;
   try {
     const url = new URL(req.url || '/', 'http://localhost');
     reqPath = decodeURIComponent(url.pathname);
+    hasInviteParam = url.searchParams.has('invite');
   } catch {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Bad Request');
@@ -114,12 +116,17 @@ const server = http.createServer((req, res) => {
     // Spoiler-free OpenGraph metadata for shared Mystery Snap & Friend Invite links
     if (normalized.startsWith('/s/') || normalized.startsWith('/add/')) {
       const isSnap = normalized.startsWith('/s/');
-      const ogTitle = isSnap
-        ? 'You received a Mystery Snap on Tessera'
-        : 'Add a friend on Tessera';
-      const ogDesc = isSnap
-        ? 'Piece this mystery photo-puzzle together blind to reveal what was sent!'
-        : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
+      const isSnapInvite = isSnap && hasInviteParam;
+      const ogTitle = isSnapInvite
+        ? 'You received a Mystery Snap Invite on Tessera'
+        : isSnap
+          ? 'You received a Mystery Snap on Tessera'
+          : 'Add a friend on Tessera';
+      const ogDesc = isSnapInvite
+        ? 'Sign in to connect as friends and piece this mystery photo-puzzle together blind!'
+        : isSnap
+          ? 'Piece this mystery photo-puzzle together blind to reveal what was sent!'
+          : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
       const html = fs.readFileSync(indexHtml, 'utf8').replace(
         '</head>',
         `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n</head>`

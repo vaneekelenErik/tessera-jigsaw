@@ -4227,10 +4227,10 @@ button,
   color: var(--ink-primary);
 }
 
-/* 3-Mode Privacy Picker */
+/* 4-Mode Privacy Picker (2x2 grid) */
 .snap-visibility-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -4274,6 +4274,25 @@ button,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.snap-invite-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.snap-invite-info svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-warm);
+}
+
+.snap-invite-info strong {
+  color: var(--ink-primary);
 }
 
 .snap-empty-friends {
@@ -4583,6 +4602,11 @@ button,
   border-radius: 999px;
 }
 
+.envelope-vis-badge.is-invite {
+  color: var(--accent-warm);
+  background: var(--accent-warm-soft);
+}
+
 .envelope-heading {
   margin: 0;
   font-family: var(--font-display);
@@ -4633,6 +4657,36 @@ button,
 .envelope-passcode-hint {
   font-size: 0.76rem;
   color: var(--ink-muted);
+}
+
+.envelope-invite-callout {
+  width: 100%;
+  background: var(--bg-studio);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-top: 2px;
+}
+
+.envelope-invite-callout p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.envelope-invite-callout strong {
+  color: var(--ink-primary);
+}
+
+.envelope-auth-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+  margin-top: 2px;
 }
 
 .envelope-unwrap-btn {
@@ -4842,6 +4896,12 @@ button,
 .snap-vis-pill.is-friends_only {
   color: var(--accent-sage);
   background: var(--accent-sage-soft);
+  border-color: transparent;
+}
+
+.snap-vis-pill.is-invite_link {
+  color: #6d28d9;
+  background: rgba(109, 40, 217, 0.1);
   border-color: transparent;
 }
 
@@ -5151,18 +5211,13 @@ button,
   }
 
   .snap-visibility-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
   }
 
   .snap-vis-card {
-    flex-direction: row;
-    text-align: left;
-    padding: 10px 12px;
-    gap: 10px;
-  }
-
-  .snap-vis-card span {
-    margin-left: auto;
+    padding: 9px 7px;
+    gap: 3px;
   }
 
   .snap-size-row {

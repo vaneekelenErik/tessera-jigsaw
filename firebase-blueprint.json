@@ -221,13 +221,13 @@
     },
     "MysterySnap": {
       "title": "Mystery Snap",
-      "description": "Spoiler-free metadata for a shared Mystery Photo-Puzzle supporting friends_only, passcode_link, and public_link privacy modes.",
+      "description": "Spoiler-free metadata for a shared Mystery Photo-Puzzle supporting friends_only, invite_link, passcode_link, and public_link privacy modes.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string", "maxLength": 128 },
         "senderName": { "type": "string", "maxLength": 60 },
         "senderHandle": { "type": "string", "maxLength": 24 },
-        "visibility": { "type": "string", "pattern": "^(friends_only|passcode_link|public_link)$" },
+        "visibility": { "type": "string", "pattern": "^(friends_only|invite_link|passcode_link|public_link)$" },
         "recipientIds": { "type": "array", "items": { "type": "string" } },
         "recipientNames": { "type": "array", "items": { "type": "string" } },
         "pieceCount": { "type": "integer" },
@@ -253,12 +253,12 @@
     },
     "SnapPhoto": {
       "title": "Snap Photo",
-      "description": "Write-once compressed photo bytes (plaintext for friends_only/public_link, AES-GCM-256 ciphertext for passcode_link) and plaintext secretCaption for non-passcode Snaps.",
+      "description": "Write-once compressed photo bytes (plaintext for friends_only/invite_link/public_link, AES-GCM-256 ciphertext for passcode_link) and plaintext secretCaption for non-passcode Snaps.",
       "type": "object",
       "properties": {
         "snapId": { "type": "string", "maxLength": 64 },
         "senderId": { "type": "string", "maxLength": 128 },
-        "visibility": { "type": "string", "pattern": "^(friends_only|passcode_link|public_link)$" },
+        "visibility": { "type": "string", "pattern": "^(friends_only|invite_link|passcode_link|public_link)$" },
         "recipientIds": { "type": "array", "items": { "type": "string" } },
         "isEncrypted": { "type": "boolean" },
         "secretCaption": { "type": "string", "maxLength": 280 },

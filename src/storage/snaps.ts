@@ -20,6 +20,7 @@ import {
   generateSnapId,
 } from '../engine/snapCrypto';
 import { encodeCloudPhotoBytes } from './photoStorage';
+import { getOrCreateFriendInviteToken } from './friends';
 import {
   NO_EXPIRY_SENTINEL,
   type MysterySnapDoc,
@@ -56,9 +57,10 @@ export function isSnapExpired(snap: MysterySnapDoc, now = Date.now()): boolean {
   return snap.expiresAt < NO_EXPIRY_SENTINEL && now > snap.expiresAt;
 }
 
-export function buildSnapShareUrl(snapId: string): string {
-  if (typeof window === 'undefined') return `/s/${snapId}`;
-  return `${window.location.origin}/s/${snapId}`;
+export function buildSnapShareUrl(snapId: string, inviteToken?: string): string {
+  const suffix = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
+  if (typeof window === 'undefined') return `/s/${snapId}${suffix}`;
+  return `${window.location.origin}/s/${snapId}${suffix}`;
 }
 
 export function buildFriendInviteUrl(handle: string, inviteToken?: string): string {
@@ -105,6 +107,14 @@ export async function createMysterySnap(
 
   if (isFriendsOnly && recipientIds.length === 0) {
     throw new Error('Select at least one friend for a Private (Friends Only) Snap.');
+  }
+
+  let inviteToken: string | undefined;
+  if (visibility === 'invite_link') {
+    if (!sender.handle) {
+      throw new Error('Claim your @handle first so your Snap Invite can automatically connect you as friends.');
+    }
+    inviteToken = await getOrCreateFriendInviteToken(sender);
   }
 
   const passcode = (input.passcode ?? '').trim();
@@ -207,7 +217,7 @@ export async function createMysterySnap(
 
   return {
     snap: { id: snapId, ...snapDoc },
-    shareUrl: buildSnapShareUrl(snapId),
+    shareUrl: buildSnapShareUrl(snapId, inviteToken),
   };
 }
 

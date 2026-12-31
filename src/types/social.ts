@@ -1,6 +1,6 @@
 // Social & Mystery Snap Multiplayer data contracts
 
-export type SnapVisibility = 'friends_only' | 'passcode_link' | 'public_link';
+export type SnapVisibility = 'friends_only' | 'invite_link' | 'passcode_link' | 'public_link';
 export type SnapExpiryOption = '24h' | '7d' | 'never';
 
 // Far-future epoch ms sentinel (2100-01-01T00:00:00Z) so Firestore expiry queries work uniformly
