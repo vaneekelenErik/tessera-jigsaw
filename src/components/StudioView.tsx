@@ -80,7 +80,7 @@ export type StudioTab = 'create' | 'inbox' | 'puzzles' | 'friends';
 type CreateMode = 'solo' | 'snap';
 type PuzzlesFilter = 'in_progress' | 'completed' | 'snaps';
 
-const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
+const PIECE_PRESETS = [12, 24, 50, 100, 200, 400, 600, 800];
 
 export interface NewPuzzleLaunchConfig {
   imageBlob: Blob;
