@@ -46,6 +46,7 @@ export interface CreateMysterySnapInput {
   passcode?: string;
   passcodeHint?: string;
   expiry: SnapExpiryOption;
+  locale?: 'en' | 'nl';
 }
 
 const EXPIRY_MS: Record<SnapExpiryOption, number> = {
@@ -58,14 +59,30 @@ export function isSnapExpired(snap: MysterySnapDoc, now = Date.now()): boolean {
   return snap.expiresAt < NO_EXPIRY_SENTINEL && now > snap.expiresAt;
 }
 
-export function buildSnapShareUrl(snapId: string, inviteToken?: string): string {
-  const suffix = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
+function buildShareQuery(inviteToken?: string, locale?: 'en' | 'nl'): string {
+  const params = new URLSearchParams();
+  if (inviteToken) params.set('invite', inviteToken);
+  if (locale) params.set('l', locale);
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
+export function buildSnapShareUrl(
+  snapId: string,
+  inviteToken?: string,
+  locale?: 'en' | 'nl'
+): string {
+  const suffix = buildShareQuery(inviteToken, locale);
   if (typeof window === 'undefined') return `/s/${snapId}${suffix}`;
   return `${window.location.origin}/s/${snapId}${suffix}`;
 }
 
-export function buildFriendInviteUrl(handle: string, inviteToken?: string): string {
-  const suffix = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
+export function buildFriendInviteUrl(
+  handle: string,
+  inviteToken?: string,
+  locale?: 'en' | 'nl'
+): string {
+  const suffix = buildShareQuery(inviteToken, locale);
   if (typeof window === 'undefined') return `/add/${handle}${suffix}`;
   return `${window.location.origin}/add/${handle}${suffix}`;
 }
@@ -218,7 +235,7 @@ export async function createMysterySnap(
 
   return {
     snap: { id: snapId, ...snapDoc },
-    shareUrl: buildSnapShareUrl(snapId, inviteToken),
+    shareUrl: buildSnapShareUrl(snapId, inviteToken, input.locale),
   };
 }
 

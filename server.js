@@ -138,6 +138,11 @@ function detectInitialLocale(req, url) {
   return { locale: 'en', country: null, source: 'default' };
 }
 
+function parseLinkLocaleHint(url) {
+  const raw = url.searchParams.get('l')?.trim().toLowerCase();
+  return raw === 'nl' || raw === 'en' ? raw : null;
+}
+
 function buildOgMeta(normalized, hasInviteParam, locale) {
   if (!normalized.startsWith('/s/') && !normalized.startsWith('/add/')) {
     return '';
@@ -147,7 +152,9 @@ function buildOgMeta(normalized, hasInviteParam, locale) {
 
   let ogTitle;
   let ogDesc;
+  let ogLocale;
   if (locale === 'nl') {
+    ogLocale = 'nl_NL';
     ogTitle = isSnapInvite
       ? 'Je hebt een Mystery Snap-uitnodiging op Tessera'
       : isSnap
@@ -159,6 +166,7 @@ function buildOgMeta(normalized, hasInviteParam, locale) {
         ? 'Leg deze geheime fotopuzzel blind in elkaar om te ontdekken wat er is gestuurd!'
         : 'Word vrienden op Tessera en stuur elkaar geheime fotopuzzels.';
   } else {
+    ogLocale = 'en_US';
     ogTitle = isSnapInvite
       ? 'You received a Mystery Snap Invite on Tessera'
       : isSnap
@@ -171,10 +179,10 @@ function buildOgMeta(normalized, hasInviteParam, locale) {
         : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
   }
 
-  return `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n`;
+  return `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:locale" content="${ogLocale}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n`;
 }
 
-function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected) {
+function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected, linkLocale) {
   const headers = {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -186,14 +194,21 @@ function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected) 
     return;
   }
 
-  const localeScript = `  <script>window.__TESSERA_INITIAL_LOCALE__=${JSON.stringify(detected.locale)};window.__TESSERA_IP_COUNTRY__=${JSON.stringify(detected.country)};</script>\n`;
-  const ogTags = buildOgMeta(normalized, hasInviteParam, detected.locale);
+  // Link preview crawlers (WhatsApp/iMessage/Telegram) hit from generic US IPs:
+  // honor explicit ?lang= first, then sender link hint (?l=nl|en), else IP-detected locale.
+  const metaLocale = detected.source === 'query' ? detected.locale : linkLocale || detected.locale;
+  // Real browser recipients still get IP-detected initial language (falling back to ?l= if IP is private/unknown).
+  const initialClientLocale =
+    detected.source === 'default' && linkLocale ? linkLocale : detected.locale;
+
+  const localeScript = `  <script>window.__TESSERA_INITIAL_LOCALE__=${JSON.stringify(initialClientLocale)};window.__TESSERA_IP_COUNTRY__=${JSON.stringify(detected.country)};</script>\n`;
+  const ogTags = buildOgMeta(normalized, hasInviteParam, metaLocale);
   const rawHtml = fs.readFileSync(indexHtml, 'utf8');
   let html = rawHtml
-    .replace('<html lang="en">', `<html lang="${detected.locale}">`)
+    .replace('<html lang="en">', `<html lang="${metaLocale}">`)
     .replace('</head>', `${localeScript}${ogTags}</head>`);
 
-  if (detected.locale === 'nl') {
+  if (metaLocale === 'nl') {
     html = html
       .replace(
         /<title>[^<]*<\/title>/,
@@ -271,7 +286,7 @@ const server = http.createServer((req, res) => {
   // Always inject IP-detected initial locale into index.html
   if (candidate === indexHtml && fs.existsSync(indexHtml)) {
     const detected = detectInitialLocale(req, url);
-    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected);
+    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected, parseLinkLocaleHint(url));
     return;
   }
 
@@ -313,7 +328,7 @@ const server = http.createServer((req, res) => {
 
   if (fs.existsSync(indexHtml)) {
     const detected = detectInitialLocale(req, url);
-    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected);
+    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected, parseLinkLocaleHint(url));
     return;
   }
 

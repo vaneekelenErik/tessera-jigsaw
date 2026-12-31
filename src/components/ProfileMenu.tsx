@@ -144,7 +144,7 @@ export function ProfileMenu({
     setInviteBusy(true);
     try {
       const token = await getOrCreateFriendInviteToken(profile);
-      const url = buildFriendInviteUrl(profile.handle, token);
+      const url = buildFriendInviteUrl(profile.handle, token, locale);
       await navigator.clipboard.writeText(url);
       setCopiedInvite(true);
       window.setTimeout(() => setCopiedInvite(false), 1800);

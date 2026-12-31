@@ -94,7 +94,7 @@ export function SocialInboxView({
   onGoToSolvedSnaps,
   onOpenAuth,
 }: SocialInboxViewProps) {
-  const { t, formatRelativeTime } = useI18n();
+  const { locale, t, formatRelativeTime } = useI18n();
   const [subTab, setSubTab] = useState<'received' | 'sent'>('received');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deletingSnapId, setDeletingSnapId] = useState<string | null>(null);
@@ -152,12 +152,12 @@ export function SocialInboxView({
     try {
       if (snap.visibility === 'invite_link' && profile?.handle) {
         const token = await getOrCreateFriendInviteToken(profile);
-        await copyText(snap.id, buildSnapShareUrl(snap.id, token));
+        await copyText(snap.id, buildSnapShareUrl(snap.id, token, locale));
         return;
       }
-      await copyText(snap.id, buildSnapShareUrl(snap.id));
+      await copyText(snap.id, buildSnapShareUrl(snap.id, undefined, locale));
     } catch {
-      await copyText(snap.id, buildSnapShareUrl(snap.id));
+      await copyText(snap.id, buildSnapShareUrl(snap.id, undefined, locale));
     }
   };
 

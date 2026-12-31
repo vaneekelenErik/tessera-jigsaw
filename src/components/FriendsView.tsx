@@ -83,7 +83,7 @@ export function FriendsView({
   onComposeSnapToFriend,
   onOpenAuth,
 }: FriendsViewProps) {
-  const { t, formatRelativeTime, localizeError } = useI18n();
+  const { locale, t, formatRelativeTime, localizeError } = useI18n();
   const [subTab, setSubTab] = useState<'friends' | 'requests'>('friends');
   const [editingHandle, setEditingHandle] = useState(false);
   const [handleDraft, setHandleDraft] = useState(profile?.handle ?? '');
@@ -233,7 +233,7 @@ export function FriendsView({
     setHandleMsg(null);
     try {
       const token = await getOrCreateFriendInviteToken(profile);
-      const url = buildFriendInviteUrl(profile.handle, token);
+      const url = buildFriendInviteUrl(profile.handle, token, locale);
       if (typeof navigator !== 'undefined' && navigator.share) {
         try {
           await navigator.share({
@@ -261,7 +261,7 @@ export function FriendsView({
     setHandleMsg(null);
     try {
       const token = await getOrCreateFriendInviteToken(profile);
-      const url = buildFriendInviteUrl(profile.handle, token);
+      const url = buildFriendInviteUrl(profile.handle, token, locale);
       await copyInviteUrl(url);
     } catch (err) {
       setHandleMsg({ kind: 'err', text: localizeError(err, 'inbox.prepareInviteError') });
@@ -277,7 +277,7 @@ export function FriendsView({
     setHandleMsg(null);
     try {
       const nextToken = await resetFriendInviteToken(profile);
-      const url = buildFriendInviteUrl(profile.handle, nextToken);
+      const url = buildFriendInviteUrl(profile.handle, nextToken, locale);
       await copyInviteUrl(url);
       setHandleMsg({ kind: 'ok', text: t('friends.inviteResetSuccess') });
     } catch (err) {

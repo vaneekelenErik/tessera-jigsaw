@@ -96,7 +96,7 @@ export function SendSnapModal({
   onOpenFriendsTab,
   onSnapCreated,
 }: SendSnapModalProps) {
-  const { t, localizeError } = useI18n();
+  const { locale, t, localizeError } = useI18n();
   const acceptedFriends = useMemo(() => {
     if (!senderProfile) return [];
     return friendships
@@ -282,6 +282,7 @@ export function SendSnapModal({
         passcode: visibility === 'passcode_link' ? passcode.trim() : undefined,
         passcodeHint: visibility === 'passcode_link' ? passcodeHint.trim() : undefined,
         expiry,
+        locale,
       });
 
       setCreatedResult({
