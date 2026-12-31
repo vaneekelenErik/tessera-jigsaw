@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
   AtSign,
+  Bell,
+  BellOff,
   Check,
   FolderOpen,
   Globe,
@@ -22,6 +24,13 @@ import {
   isValidHandle,
 } from '../storage/friends';
 import { buildFriendInviteUrl } from '../storage/snaps';
+import {
+  getBrowserNotificationPermission,
+  isSnapAlertsEnabled,
+  requestSnapAlertsPermission,
+  setSnapAlertsPreference,
+  type NotificationPermissionState,
+} from '../utils/notifications';
 import type { PublicUserProfile } from '../types/social';
 import type { AuthScreenMode } from './AuthScreen';
 
@@ -62,6 +71,11 @@ export function ProfileMenu({
   const [handleMsg, setHandleMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermissionState>(() =>
+    getBrowserNotificationPermission()
+  );
+  const [alertsOn, setAlertsOn] = useState<boolean>(() => isSnapAlertsEnabled());
+  const [alertsBusy, setAlertsBusy] = useState(false);
 
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const nudgeRef = useRef<HTMLDivElement | null>(null);
@@ -387,6 +401,48 @@ export function ProfileMenu({
               </div>
 
               {languageSwitcher}
+
+              {notifPerm !== 'unsupported' && (
+                <div className="profile-alerts-section">
+                  <div className="profile-alerts-row">
+                    <span className="profile-handle-label">
+                      {alertsOn ? <Bell size={12} /> : <BellOff size={12} />}{' '}
+                      {t('profile.snapAlerts')}
+                    </span>
+                    <button
+                      type="button"
+                      id="btn-profile-toggle-alerts"
+                      className={`profile-alerts-toggle${alertsOn ? ' is-on' : ''}`}
+                      disabled={alertsBusy || notifPerm === 'denied'}
+                      aria-pressed={alertsOn}
+                      onClick={() => {
+                        void (async () => {
+                          if (notifPerm === 'granted') {
+                            const next = !alertsOn;
+                            setSnapAlertsPreference(next);
+                            setAlertsOn(next);
+                            return;
+                          }
+                          setAlertsBusy(true);
+                          try {
+                            const perm = await requestSnapAlertsPermission();
+                            setNotifPerm(perm);
+                            setAlertsOn(perm === 'granted');
+                          } finally {
+                            setAlertsBusy(false);
+                          }
+                        })();
+                      }}
+                    >
+                      {notifPerm === 'denied'
+                        ? t('profile.snapAlertsBlocked')
+                        : alertsOn
+                          ? t('profile.snapAlertsOn')
+                          : t('profile.snapAlertsOff')}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="profile-panel-meta">
                 <FolderOpen size={14} />

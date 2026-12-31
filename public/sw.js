@@ -1,7 +1,7 @@
 // Offline-capable PWA Service Worker for Tessera Jigsaw Studio
 // Network-first for HTML navigations so new deployments appear immediately,
 // Cache-first for immutable content-hashed Vite bundles and static media.
-const CACHE_NAME = 'tessera-jigsaw-v14';
+const CACHE_NAME = 'tessera-jigsaw-v15';
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/icon.svg',
@@ -38,6 +38,30 @@ self.addEventListener('activate', (event) => {
         Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
       )
       .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const snapId = typeof data.snapId === 'string' ? data.snapId : '';
+  const targetUrl = typeof data.url === 'string' ? data.url : snapId ? `/s/${snapId}` : '/inbox';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ('focus' in client) {
+          if (snapId) {
+            client.postMessage({ type: 'OPEN_SNAP', snapId });
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });
 

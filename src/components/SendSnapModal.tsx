@@ -52,6 +52,7 @@ interface SendSnapModalProps {
   onProfileUpdated?: (next: PublicUserProfile) => void;
   onClose: () => void;
   onOpenFriendsTab: () => void;
+  onOpenInboxTab?: () => void;
   onSnapCreated?: (snap: MysterySnapDoc) => void;
 }
 
@@ -94,6 +95,7 @@ export function SendSnapModal({
   onProfileUpdated,
   onClose,
   onOpenFriendsTab,
+  onOpenInboxTab,
   onSnapCreated,
 }: SendSnapModalProps) {
   const { locale, t, localizeError } = useI18n();
@@ -117,7 +119,11 @@ export function SendSnapModal({
         : 'passcode_link'
   );
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>(
-    targetIsAcceptedFriend && targetUid ? [targetUid] : []
+    targetIsAcceptedFriend && targetUid
+      ? [targetUid]
+      : acceptedFriends.length === 1 && !replyTarget
+        ? [acceptedFriends[0].uid]
+        : []
   );
   const [targetPieces, setTargetPieces] = useState<number>(() =>
     pickClosestSnapPreset(initialPieceCount)
@@ -157,9 +163,13 @@ export function SendSnapModal({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Reset one-time skip flag and inherit studio piece/rotation defaults when modal opens freshly
+  // Reset transient state and inherit studio piece/rotation defaults whenever modal opens freshly
   useEffect(() => {
     if (isOpen) {
+      setCreatedResult(null);
+      setError(null);
+      setCopied(false);
+      setLocalPhoto(null);
       setHandleStepSkipped(false);
       setHandleClaimError(null);
       if (initialPieceCount !== undefined) {
@@ -180,11 +190,18 @@ export function SendSnapModal({
     } else if (replyTarget) {
       setVisibility('passcode_link');
       setSelectedFriendUids([]);
-    } else if (acceptedFriends.length === 0 && visibility === 'friends_only') {
+    } else if (acceptedFriends.length > 0) {
+      setVisibility('friends_only');
+      setSelectedFriendUids((prev) => {
+        const validPrev = prev.filter((id) => acceptedFriends.some((f) => f.uid === id));
+        if (validPrev.length > 0) return validPrev;
+        return acceptedFriends.length === 1 ? [acceptedFriends[0].uid] : [];
+      });
+    } else if (visibility === 'friends_only') {
       setVisibility('passcode_link');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, targetUid, targetIsAcceptedFriend, replyTarget]);
+  }, [isOpen, targetUid, targetIsAcceptedFriend, replyTarget, acceptedFriends.length]);
 
   // Clean up local preview object URL when changed or unmounted
   useEffect(() => {
@@ -414,7 +431,9 @@ export function SendSnapModal({
             </span>
             <h2>
               {createdResult
-                ? t('sendSnap.titleReady')
+                ? createdResult.snap.visibility === 'friends_only'
+                  ? t('sendSnap.titleSentDirect')
+                  : t('sendSnap.titleReady')
                 : needsOneTimeHandle
                   ? t('sendSnap.titleHandle')
                   : replyTarget && isReplyFlow
@@ -438,15 +457,28 @@ export function SendSnapModal({
         {createdResult ? (
           <div className="send-snap-success">
             <div className="send-snap-success-icon">
-              <ShieldCheck size={28} />
+              {createdResult.snap.visibility === 'friends_only' ? (
+                <Send size={24} />
+              ) : (
+                <ShieldCheck size={28} />
+              )}
             </div>
 
             {createdResult.snap.visibility === 'friends_only' ? (
-              <p className="send-snap-success-copy">
-                {t('sendSnap.successFriendsBefore')}{' '}
-                <strong>{createdResult.snap.recipientNames.join(', ')}</strong>
-                {t('sendSnap.successFriendsAfter')}
-              </p>
+              <>
+                <div
+                  className="snap-delivered-recipients"
+                  aria-label={t('sendSnap.deliveredToAria')}
+                >
+                  {createdResult.snap.recipientNames.map((name, i) => (
+                    <span key={`${name}-${i}`} className="snap-delivered-chip">
+                      <Check size={12} />
+                      <span>{name}</span>
+                    </span>
+                  ))}
+                </div>
+                <p className="send-snap-success-copy">{t('sendSnap.successFriendsDirect')}</p>
+              </>
             ) : createdResult.snap.visibility === 'invite_link' ? (
               <p className="send-snap-success-copy">
                 {t('sendSnap.successInvite', { count: createdResult.snap.pieceCount })}
@@ -465,43 +497,71 @@ export function SendSnapModal({
               </p>
             )}
 
-            <div className="snap-share-url-box">
-              <input
-                type="text"
-                readOnly
-                value={createdResult.shareUrl}
-                className="snap-share-url-input mono-num"
-                aria-label={t('sendSnap.shareUrlAria')}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <button
-                type="button"
-                id="btn-copy-snap-url"
-                className="btn-secondary-soft"
-                onClick={() => void handleCopyLink()}
-              >
-                {copied ? <Check size={15} /> : <Copy size={15} />}
-                <span>{copied ? t('common.copied') : t('common.copy')}</span>
-              </button>
-            </div>
+            {createdResult.snap.visibility !== 'friends_only' && (
+              <div className="snap-share-url-box">
+                <input
+                  type="text"
+                  readOnly
+                  value={createdResult.shareUrl}
+                  className="snap-share-url-input mono-num"
+                  aria-label={t('sendSnap.shareUrlAria')}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <button
+                  type="button"
+                  id="btn-copy-snap-url"
+                  className="btn-secondary-soft"
+                  onClick={() => void handleCopyLink()}
+                >
+                  {copied ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copied ? t('common.copied') : t('common.copy')}</span>
+                </button>
+              </div>
+            )}
 
             <div className="send-snap-footer">
-              <button type="button" className="btn-secondary-soft" onClick={onClose}>
-                {t('common.done')}
-              </button>
-              <button
-                type="button"
-                id="btn-native-share-snap"
-                className="btn-primary-warm"
-                onClick={() => void handleNativeShare()}
-              >
-                <Share2 size={15} />
-                <span>
-                  {createdResult.snap.visibility === 'invite_link'
-                    ? t('sendSnap.shareSnapInviteBtn')
-                    : t('sendSnap.shareLinkBtn')}
-                </span>
-              </button>
+              {createdResult.snap.visibility === 'friends_only' ? (
+                <>
+                  {onOpenInboxTab && (
+                    <button
+                      type="button"
+                      id="btn-direct-snap-inbox"
+                      className="btn-secondary-soft"
+                      onClick={onOpenInboxTab}
+                    >
+                      {t('sendSnap.viewInboxBtn')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    id="btn-direct-snap-done"
+                    className="btn-primary-warm"
+                    onClick={onClose}
+                  >
+                    <Check size={15} />
+                    <span>{t('common.done')}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn-secondary-soft" onClick={onClose}>
+                    {t('common.done')}
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-native-share-snap"
+                    className="btn-primary-warm"
+                    onClick={() => void handleNativeShare()}
+                  >
+                    <Share2 size={15} />
+                    <span>
+                      {createdResult.snap.visibility === 'invite_link'
+                        ? t('sendSnap.shareSnapInviteBtn')
+                        : t('sendSnap.shareLinkBtn')}
+                    </span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         ) : needsOneTimeHandle ? (
@@ -721,25 +781,57 @@ export function SendSnapModal({
                     </button>
                   </div>
                 ) : (
-                  <div className="snap-friend-picker">
-                    {acceptedFriends.map((friend) => {
-                      const picked = selectedFriendUids.includes(friend.uid);
-                      return (
+                  <div className="snap-friend-picker-wrap">
+                    <div className="snap-friend-picker-head">
+                      <span className="snap-friend-picker-hint">
+                        {selectedFriendUids.length > 0
+                          ? t('sendSnap.selectedFriendsCount', {
+                              count: selectedFriendUids.length,
+                            })
+                          : t('sendSnap.pickFriendsHint')}
+                      </span>
+                      {acceptedFriends.length > 1 && (
                         <button
-                          key={friend.uid}
                           type="button"
-                          className={`snap-friend-chip${picked ? ' is-selected' : ''}`}
-                          onClick={() => toggleFriend(friend.uid)}
-                          aria-pressed={picked}
+                          id="btn-toggle-all-friends"
+                          className="snap-friend-select-all"
+                          onClick={() => {
+                            const maxSelectable = acceptedFriends.slice(0, 7).map((f) => f.uid);
+                            const allPicked = maxSelectable.every((id) =>
+                              selectedFriendUids.includes(id)
+                            );
+                            setError(null);
+                            setSelectedFriendUids(allPicked ? [] : maxSelectable);
+                          }}
                         >
-                          <span className="snap-friend-check">
-                            {picked ? <Check size={12} /> : null}
-                          </span>
-                          <span>{friend.displayName}</span>
-                          {friend.handle && <small>@{friend.handle}</small>}
+                          {acceptedFriends
+                            .slice(0, 7)
+                            .every((f) => selectedFriendUids.includes(f.uid))
+                            ? t('sendSnap.clearSelection')
+                            : t('sendSnap.selectAllFriends')}
                         </button>
-                      );
-                    })}
+                      )}
+                    </div>
+                    <div className="snap-friend-picker">
+                      {acceptedFriends.map((friend) => {
+                        const picked = selectedFriendUids.includes(friend.uid);
+                        return (
+                          <button
+                            key={friend.uid}
+                            type="button"
+                            className={`snap-friend-chip${picked ? ' is-selected' : ''}`}
+                            onClick={() => toggleFriend(friend.uid)}
+                            aria-pressed={picked}
+                          >
+                            <span className="snap-friend-check">
+                              {picked ? <Check size={12} /> : null}
+                            </span>
+                            <span>{friend.displayName}</span>
+                            {friend.handle && <small>@{friend.handle}</small>}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -920,22 +1012,41 @@ export function SendSnapModal({
                   sending ||
                   pickingPhoto ||
                   !effectiveBlob ||
+                  (visibility === 'friends_only' && selectedFriendUids.length === 0) ||
                   (visibility === 'invite_link' && !senderProfile.handle)
                 }
               >
                 <Send size={15} />
                 <span>
-                  {sending
-                    ? visibility === 'passcode_link'
-                      ? t('sendSnap.encryptingSending')
-                      : t('sendSnap.creatingSnap')
-                    : visibility === 'invite_link'
-                      ? t('sendSnap.createSnapInviteBtn')
-                      : replyTarget && isReplyFlow
-                        ? t('sendSnap.sendBackBtn', { name: replyTarget.name })
-                        : replyTarget && visibility === 'friends_only'
-                          ? t('sendSnap.sendToBtn', { name: replyTarget.name })
-                          : t('sendSnap.createMysterySnapBtn')}
+                  {(() => {
+                    if (sending) {
+                      if (visibility === 'passcode_link') return t('sendSnap.encryptingSending');
+                      if (visibility === 'friends_only') return t('sendSnap.sendingDirect');
+                      return t('sendSnap.creatingSnap');
+                    }
+                    if (visibility === 'friends_only') {
+                      if (selectedFriendUids.length === 0) {
+                        return t('sendSnap.selectFriendsBtn');
+                      }
+                      if (selectedFriendUids.length === 1) {
+                        const singleName =
+                          acceptedFriends.find((f) => f.uid === selectedFriendUids[0])
+                            ?.displayName ||
+                          replyTarget?.name ||
+                          t('common.friend');
+                        if (replyTarget && isReplyFlow && selectedFriendUids[0] === replyTarget.uid) {
+                          return t('sendSnap.sendBackBtn', { name: singleName });
+                        }
+                        return t('sendSnap.sendToBtn', { name: singleName });
+                      }
+                      return t('sendSnap.sendToCountBtn', { count: selectedFriendUids.length });
+                    }
+                    if (visibility === 'invite_link') return t('sendSnap.createSnapInviteBtn');
+                    if (replyTarget && isReplyFlow) {
+                      return t('sendSnap.sendBackBtn', { name: replyTarget.name });
+                    }
+                    return t('sendSnap.createMysterySnapBtn');
+                  })()}
                 </span>
               </button>
             </div>

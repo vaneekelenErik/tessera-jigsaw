@@ -1486,6 +1486,13 @@ export function StudioView({
           onClearReplyTarget?.();
         }}
         onOpenFriendsTab={() => onTabChange('friends')}
+        onOpenInboxTab={() => {
+          setSendSnapOpen(false);
+          setDirectFriendTarget(null);
+          setIsReplyModalFlow(false);
+          onClearReplyTarget?.();
+          onTabChange('inbox');
+        }}
       />
 
       {/* Non-blocking Web Worker Slicing / Loading Overlay */}

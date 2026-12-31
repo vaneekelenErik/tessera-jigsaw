@@ -7584,4 +7584,250 @@ button,
   }
 }
 
+/* ==========================================================================
+   Direct-to-Inbox Multi-Friend Picker, Delivery Chips & Live Snap Alerts
+   ========================================================================== */
+
+.snap-friend-picker-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-tight);
+}
+
+.snap-friend-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-tight);
+}
+
+.snap-friend-picker-hint {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.snap-friend-select-all {
+  border: none;
+  background: transparent;
+  color: var(--accent-warm);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 2px 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.snap-friend-select-all:hover {
+  text-decoration: underline;
+}
+
+.snap-delivered-recipients {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-tight);
+  max-width: 100%;
+}
+
+.snap-delivered-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-tight-xs);
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--accent-sage-soft);
+  color: var(--accent-sage);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Inbox Snap Alerts opt-in bar */
+.inbox-alerts-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-group-sm);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.inbox-alerts-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-tight);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.inbox-alerts-copy svg {
+  color: var(--accent-warm);
+  flex-shrink: 0;
+}
+
+.inbox-alerts-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-tight-xs);
+  flex-shrink: 0;
+}
+
+.inbox-alerts-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.inbox-alerts-dismiss:hover {
+  background: var(--bg-studio);
+  color: var(--ink-primary);
+}
+
+/* Profile Menu Snap Alerts toggle */
+.profile-alerts-section {
+  padding-top: var(--space-tight);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.profile-option-panel.is-workspace .profile-alerts-section {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.profile-alerts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-tight);
+}
+
+.profile-alerts-toggle {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-studio);
+  color: var(--ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.profile-alerts-toggle.is-on {
+  background: var(--accent-sage-soft);
+  border-color: var(--accent-sage);
+  color: var(--accent-sage);
+}
+
+.profile-alerts-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.profile-option-panel.is-workspace .profile-alerts-toggle {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.profile-option-panel.is-workspace .profile-alerts-toggle.is-on {
+  background: rgba(114, 189, 146, 0.22);
+  border-color: rgba(114, 189, 146, 0.55);
+  color: #a9e6c3;
+}
+
+/* Global Floating Incoming Snap Toast */
+.incoming-snap-toast {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  width: min(460px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 36px rgba(17, 24, 39, 0.22);
+  animation: incomingToastDrop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes incomingToastDrop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.incoming-snap-toast-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.incoming-snap-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.incoming-snap-toast-body strong {
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.incoming-snap-toast-body span {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.incoming-snap-toast-close {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.incoming-snap-toast-close:hover {
+  background: var(--bg-studio);
+  color: var(--ink-primary);
+}
+
+
 

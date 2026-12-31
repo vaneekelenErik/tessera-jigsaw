@@ -223,13 +223,18 @@ export const en = {
   'sendSnap.badgeTo': 'Snap to {name}',
   'sendSnap.badgeDefault': 'Mystery Snap',
   'sendSnap.titleReady': 'Snap Ready to Solve!',
+  'sendSnap.titleSentDirect': 'Sent to Inbox!',
   'sendSnap.titleHandle': 'Pick your @handle',
   'sendSnap.titleReply': 'Send One Back to {name}',
   'sendSnap.titleToFriend': 'Send a Snap to {name}',
   'sendSnap.titleDefault': 'Send as Mystery Puzzle',
+  'sendSnap.deliveredToAria': 'Delivered to friends',
   'sendSnap.successFriendsBefore': 'Sent privately to',
   'sendSnap.successFriendsAfter':
     '. It’s waiting in their Tessera Inbox — nobody else can open it, even with the link.',
+  'sendSnap.successFriendsDirect':
+    'Delivered straight to their Tessera Inbox — no link needed! They’ll get notified automatically.',
+  'sendSnap.viewInboxBtn': 'Open Inbox',
   'sendSnap.successInvite':
     'Send directly to the person you’re inviting — anyone with this link can sign in with Google, connect as your friend, and unwrap your {count}-piece Snap. You can unsend the photo anytime from Inbox → Sent.',
   'sendSnap.successPasscode':
@@ -260,7 +265,7 @@ export const en = {
   'sendSnap.groupPrivate': 'Private',
   'sendSnap.groupShareable': 'Shareable Links',
   'sendSnap.visFriendsTitle': 'Friends Only',
-  'sendSnap.visFriendsSub': 'Locked to chosen friends',
+  'sendSnap.visFriendsSub': 'Direct to Inbox · no link needed',
   'sendSnap.visFriendsSubNoFriends': 'Available after adding friends',
   'sendSnap.visInviteTitle': 'Snap Invite',
   'sendSnap.visInviteSub': 'Sign-in link · adds friend',
@@ -271,6 +276,10 @@ export const en = {
   'sendSnap.noFriendsYet':
     'Private Friends-Only Snaps are available once you have connected as friends. Add a friend first, or use a Passcode Link / Snap Invite below.',
   'sendSnap.addFriendsInInbox': 'Go to Friends',
+  'sendSnap.pickFriendsHint': 'Pick 1 or more friends · delivered straight to Inbox',
+  'sendSnap.selectedFriendsCount': '{count} selected · direct to Inbox',
+  'sendSnap.selectAllFriends': 'Select all',
+  'sendSnap.clearSelection': 'Clear',
   'sendSnap.inviteNeedHandle':
     'Claim your @handle first so friends who open this Snap Invite automatically connect with you.',
   'sendSnap.claimHandleBtn': 'Claim @handle',
@@ -304,10 +313,13 @@ export const en = {
   'sendSnap.passcodeShortErr': 'Enter a secret passcode (at least 4 characters) to encrypt this Snap.',
   'sendSnap.sendFailedErr': 'Could not send this Mystery Snap right now. Please try again.',
   'sendSnap.encryptingSending': 'Encrypting & Sending…',
+  'sendSnap.sendingDirect': 'Sending to Inbox…',
   'sendSnap.creatingSnap': 'Creating Snap…',
   'sendSnap.createSnapInviteBtn': 'Create Snap Invite',
+  'sendSnap.selectFriendsBtn': 'Select Friends to Send',
   'sendSnap.sendBackBtn': 'Send Back to {name}',
   'sendSnap.sendToBtn': 'Send to {name}',
+  'sendSnap.sendToCountBtn': 'Send to {count} friends',
   'sendSnap.createMysterySnapBtn': 'Create Mystery Snap',
   'sendSnap.shareTextInvite':
     'I sent you a {count}-piece Mystery Snap on Tessera (@{handle})! Create a free account to connect as friends and unwrap it.',
@@ -422,6 +434,14 @@ export const en = {
     'No unopened Mystery Snaps waiting right now. Send one from Create or invite a friend!',
   'inbox.solvedSnapsMovedHint': 'Already solved a Snap? Find it in Puzzles → Snaps.',
   'inbox.goToCreate': 'Create a Snap',
+  'inbox.alertsPromptCopy': 'Turn on Snap alerts to know right away when friends send a puzzle.',
+  'inbox.alertsEnableBtn': 'Enable',
+  'profile.snapAlerts': 'Snap Alerts',
+  'profile.snapAlertsOn': 'On',
+  'profile.snapAlertsOff': 'Off',
+  'profile.snapAlertsBlocked': 'Blocked',
+  'notif.newSnapTitle': 'New Mystery Snap from {name}',
+  'notif.newSnapBody': '{count}-piece blind puzzle waiting in your Inbox',
 
   // Puzzles Archive (In Progress / Completed / Solved Snaps)
   'puzzles.title': 'Puzzles',

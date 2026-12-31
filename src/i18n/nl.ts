@@ -225,13 +225,18 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.badgeTo': 'Snap naar {name}',
   'sendSnap.badgeDefault': 'Mystery Snap',
   'sendSnap.titleReady': 'Snap klaar om op te lossen!',
+  'sendSnap.titleSentDirect': 'Verstuurd naar Inbox!',
   'sendSnap.titleHandle': 'Kies je @gebruikersnaam',
   'sendSnap.titleReply': 'Stuur er een terug naar {name}',
   'sendSnap.titleToFriend': 'Stuur een Snap naar {name}',
   'sendSnap.titleDefault': 'Stuur als Mystery-puzzel',
+  'sendSnap.deliveredToAria': 'Afgeleverd bij vrienden',
   'sendSnap.successFriendsBefore': 'Privé verstuurd naar',
   'sendSnap.successFriendsAfter':
     '. Hij staat klaar in de Tessera-inbox — niemand anders kan hem openen, zelfs niet met de link.',
+  'sendSnap.successFriendsDirect':
+    'Direct afgeleverd in hun Tessera-inbox — geen link nodig! Ze krijgen automatisch een melding.',
+  'sendSnap.viewInboxBtn': 'Open Inbox',
   'sendSnap.successInvite':
     'Stuur deze link direct naar degene die je uitnodigt — iedereen met deze link kan inloggen met Google, vrienden met je worden en jouw puzzel van {count} stukjes openen. Je kunt de foto altijd intrekken via Inbox → Verzonden.',
   'sendSnap.successPasscode':
@@ -262,7 +267,7 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.groupPrivate': 'Privé',
   'sendSnap.groupShareable': 'Deelbare links',
   'sendSnap.visFriendsTitle': 'Alleen vrienden',
-  'sendSnap.visFriendsSub': 'Alleen gekozen vrienden',
+  'sendSnap.visFriendsSub': 'Direct naar Inbox · geen link',
   'sendSnap.visFriendsSubNoFriends': 'Alleen na vriendschap',
   'sendSnap.visInviteTitle': 'Snap-uitnodiging',
   'sendSnap.visInviteSub': 'Inloglink · voegt vriend toe',
@@ -273,6 +278,10 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.noFriendsYet':
     'Privé-Snaps (Alleen vrienden) zijn beschikbaar zodra jullie vrienden zijn. Voeg eerst een vriend toe, of gebruik Code-link of Snap-uitnodiging hieronder.',
   'sendSnap.addFriendsInInbox': 'Naar Vrienden',
+  'sendSnap.pickFriendsHint': 'Kies 1 of meer vrienden · direct naar hun Inbox',
+  'sendSnap.selectedFriendsCount': '{count} gekozen · direct naar Inbox',
+  'sendSnap.selectAllFriends': 'Alles kiezen',
+  'sendSnap.clearSelection': 'Wis',
   'sendSnap.inviteNeedHandle':
     'Claim eerst je @gebruikersnaam zodat mensen die deze Snap-uitnodiging openen automatisch vrienden met je worden.',
   'sendSnap.claimHandleBtn': 'Claim @naam',
@@ -306,10 +315,13 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.passcodeShortErr': 'Voer een geheime code in (minimaal 4 tekens) om te versleutelen.',
   'sendSnap.sendFailedErr': 'Kan deze Mystery Snap nu niet versturen. Probeer het opnieuw.',
   'sendSnap.encryptingSending': 'Versleutelen & versturen…',
+  'sendSnap.sendingDirect': 'Versturen naar Inbox…',
   'sendSnap.creatingSnap': 'Snap aanmaken…',
   'sendSnap.createSnapInviteBtn': 'Maak uitnodiging',
+  'sendSnap.selectFriendsBtn': 'Kies vrienden',
   'sendSnap.sendBackBtn': 'Stuur terug naar {name}',
   'sendSnap.sendToBtn': 'Stuur naar {name}',
+  'sendSnap.sendToCountBtn': 'Stuur naar {count} vrienden',
   'sendSnap.createMysterySnapBtn': 'Maak Mystery Snap',
   'sendSnap.shareTextInvite':
     'Ik stuurde je een Mystery Snap van {count} stukjes op Tessera (@{handle})! Maak gratis een account aan om vrienden te worden en hem uit te pakken.',
@@ -424,6 +436,14 @@ export const nl: Record<TranslationKey, string> = {
     'Geen ongeopende Mystery Snaps op dit moment. Stuur er een via Maken of nodig een vriend uit!',
   'inbox.solvedSnapsMovedHint': 'Al een Snap opgelost? Je vindt hem terug bij Puzzels → Snaps.',
   'inbox.goToCreate': 'Maak een Snap',
+  'inbox.alertsPromptCopy': 'Zet Snap-meldingen aan om direct te weten wanneer vrienden een puzzel sturen.',
+  'inbox.alertsEnableBtn': 'Aanzetten',
+  'profile.snapAlerts': 'Snap-meldingen',
+  'profile.snapAlertsOn': 'Aan',
+  'profile.snapAlertsOff': 'Uit',
+  'profile.snapAlertsBlocked': 'Geblokkeerd',
+  'notif.newSnapTitle': 'Nieuwe Mystery Snap van {name}',
+  'notif.newSnapBody': 'Blinde puzzel van {count} stukjes in je Inbox',
 
   // Puzzles Archive (In Progress / Completed / Solved Snaps)
   'puzzles.title': 'Puzzels',

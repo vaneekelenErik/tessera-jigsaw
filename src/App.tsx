@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { Sparkles, X } from 'lucide-react';
 import type {
   BakedPuzzleAtlasResult,
   PuzzleLibraryEntry,
@@ -53,6 +54,10 @@ import {
   updateSnapReaction,
   updateSolvedSnapReaction,
 } from './storage/snaps';
+import {
+  showIncomingSnapSystemNotification,
+  syncUnreadBadges,
+} from './utils/notifications';
 import {
   AuthScreen,
   type AuthAlertState,
@@ -186,6 +191,7 @@ export function App() {
   const [envelopeRequiresAuth, setEnvelopeRequiresAuth] = useState(false);
   const [unlockingSnap, setUnlockingSnap] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [incomingSnapToast, setIncomingSnapToast] = useState<MysterySnapDoc | null>(null);
 
   const latestStateRef = useRef<PuzzleState | null>(null);
   const syncingUnsavedIdRef = useRef<string | null>(null);
@@ -194,8 +200,38 @@ export function App() {
   const autoUnwrapSnapAfterAuthRef = useRef(false);
   const autoUnwrapTriggeredForRef = useRef<string | null>(null);
   const loadedEnvelopeSnapIdRef = useRef<string | null>(null);
+  const seenReceivedSnapIdsRef = useRef<Set<string>>(new Set());
+  const receivedSnapsSeededForUidRef = useRef<string | null>(null);
+  const solvedSnapIdsRef = useRef<Set<string>>(new Set());
+  const incomingToastTimerRef = useRef<number | null>(null);
   const myMysteryReactionRef = useRef<string>('');
   const attemptWriteChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  // Sync browser tab title & PWA app badge with unopened received Snaps
+  useEffect(() => {
+    const solvedIds = new Set(solvedSnaps.map((s) => s.snapId));
+    solvedSnapIdsRef.current = solvedIds;
+    const unopenedCount = user
+      ? receivedSnaps.filter((s) => !solvedIds.has(s.id)).length
+      : 0;
+    syncUnreadBadges(unopenedCount);
+  }, [user, receivedSnaps, solvedSnaps]);
+
+  // Open a Mystery Snap directly when user taps a browser/PWA notification
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; snapId?: string } | null;
+      if (data?.type === 'OPEN_SNAP' && typeof data.snapId === 'string' && data.snapId) {
+        loadedEnvelopeSnapIdRef.current = null;
+        setIncomingSnapToast(null);
+        setPendingSnapId(data.snapId);
+        setPendingSnapInviteToken(null);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   const handleTabChange = useCallback((nextTab: StudioTab) => {
     setActiveStudioTab(nextTab);
@@ -276,6 +312,9 @@ export function App() {
         setReceivedSnaps([]);
         setSentSnaps([]);
         setSolvedSnaps([]);
+        setIncomingSnapToast(null);
+        receivedSnapsSeededForUidRef.current = null;
+        seenReceivedSnapIdsRef.current.clear();
         return;
       }
 
@@ -301,7 +340,52 @@ export function App() {
       );
 
       unsubFriends = subscribeFriendships(nextUser.uid, setFriendships, () => {});
-      unsubReceived = subscribeReceivedSnaps(nextUser.uid, setReceivedSnaps, () => {});
+      unsubReceived = subscribeReceivedSnaps(
+        nextUser.uid,
+        (list) => {
+          setReceivedSnaps(list);
+          if (receivedSnapsSeededForUidRef.current !== nextUser.uid) {
+            receivedSnapsSeededForUidRef.current = nextUser.uid;
+            seenReceivedSnapIdsRef.current = new Set(list.map((s) => s.id));
+            return;
+          }
+          const fresh = list.find(
+            (s) =>
+              !seenReceivedSnapIdsRef.current.has(s.id) &&
+              !solvedSnapIdsRef.current.has(s.id)
+          );
+          for (const s of list) {
+            seenReceivedSnapIdsRef.current.add(s.id);
+          }
+          if (fresh) {
+            setIncomingSnapToast(fresh);
+            if (incomingToastTimerRef.current !== null) {
+              window.clearTimeout(incomingToastTimerRef.current);
+            }
+            incomingToastTimerRef.current = window.setTimeout(() => {
+              setIncomingSnapToast((cur) => (cur?.id === fresh.id ? null : cur));
+            }, 10000);
+            void showIncomingSnapSystemNotification({
+              snap: fresh,
+              title: t('notif.newSnapTitle', { name: fresh.senderName }),
+              body: fresh.teaserHint
+                ? `“${fresh.teaserHint}” · ${fresh.pieceCount} ${t('common.piecePlural')}`
+                : t('notif.newSnapBody', { count: fresh.pieceCount }),
+              onSelect: (selected) => {
+                setIncomingSnapToast(null);
+                loadedEnvelopeSnapIdRef.current = selected.id;
+                setPendingSnapId(selected.id);
+                setEnvelopeSnap(selected);
+                setEnvelopeLoading(false);
+                setEnvelopeError(null);
+                setEnvelopeRequiresAuth(false);
+                setUnlockError(null);
+              },
+            });
+          }
+        },
+        () => {}
+      );
       unsubSent = subscribeSentSnaps(nextUser.uid, setSentSnaps, () => {});
       unsubSolved = subscribeSolvedSnaps(nextUser.uid, setSolvedSnaps, () => {});
     });
@@ -309,6 +393,9 @@ export function App() {
     return () => {
       cleanupSubs();
       unsubAuth();
+      if (incomingToastTimerRef.current !== null) {
+        window.clearTimeout(incomingToastTimerRef.current);
+      }
     };
   }, [t]);
 
@@ -1264,6 +1351,47 @@ export function App() {
           onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
           onDeleteSolvedSnap={(id) => void handleDeleteSolvedSnap(id)}
         />
+      )}
+
+      {incomingSnapToast && !showEnvelopeModal && (
+        <div
+          id="incoming-snap-toast"
+          className="incoming-snap-toast"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="incoming-snap-toast-icon" aria-hidden="true">
+            <Sparkles size={18} />
+          </div>
+          <div className="incoming-snap-toast-body">
+            <strong>{t('notif.newSnapTitle', { name: incomingSnapToast.senderName })}</strong>
+            <span>
+              {incomingSnapToast.teaserHint
+                ? `“${incomingSnapToast.teaserHint}” · ${incomingSnapToast.pieceCount} ${t('common.piecePlural')}`
+                : t('notif.newSnapBody', { count: incomingSnapToast.pieceCount })}
+            </span>
+          </div>
+          <button
+            type="button"
+            id="btn-toast-unwrap-snap"
+            className="btn-primary-xs"
+            onClick={() => {
+              const target = incomingSnapToast;
+              setIncomingSnapToast(null);
+              handleOpenInboxSnap(target);
+            }}
+          >
+            {t('inbox.unwrapBtn')}
+          </button>
+          <button
+            type="button"
+            className="incoming-snap-toast-close"
+            aria-label={t('common.close')}
+            onClick={() => setIncomingSnapToast(null)}
+          >
+            <X size={15} />
+          </button>
+        </div>
       )}
 
       {showEnvelopeModal && (

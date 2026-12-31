@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  Bell,
   Check,
   Clock,
   Copy,
@@ -12,6 +13,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { formatDuration as formatElapsedTime } from './CompletionModal';
@@ -21,6 +23,13 @@ import {
   deleteMysterySnap,
   subscribeSnapAttempts,
 } from '../storage/snaps';
+import {
+  dismissSnapAlertsPrompt,
+  getBrowserNotificationPermission,
+  isSnapAlertsPromptDismissed,
+  requestSnapAlertsPermission,
+  type NotificationPermissionState,
+} from '../utils/notifications';
 import type {
   MysterySnapDoc,
   PublicUserProfile,
@@ -98,6 +107,23 @@ export function SocialInboxView({
   const [subTab, setSubTab] = useState<'received' | 'sent'>('received');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deletingSnapId, setDeletingSnapId] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
+    getBrowserNotificationPermission()
+  );
+  const [notifPromptDismissed, setNotifPromptDismissed] = useState<boolean>(() =>
+    isSnapAlertsPromptDismissed()
+  );
+  const [notifBusy, setNotifBusy] = useState(false);
+
+  const handleEnableAlerts = async () => {
+    setNotifBusy(true);
+    try {
+      const next = await requestSnapAlertsPermission();
+      setNotifPermission(next);
+    } finally {
+      setNotifBusy(false);
+    }
+  };
 
   if (!user) {
     return (
@@ -202,6 +228,40 @@ export function SocialInboxView({
         </button>
       </div>
 
+      {/* Subtle Snap Alerts opt-in strip when browser notifications are available & not yet enabled */}
+      {subTab === 'received' &&
+        notifPermission === 'default' &&
+        !notifPromptDismissed && (
+          <div className="inbox-alerts-strip" id="inbox-alerts-optin" role="region">
+            <div className="inbox-alerts-copy">
+              <Bell size={15} />
+              <span>{t('inbox.alertsPromptCopy')}</span>
+            </div>
+            <div className="inbox-alerts-actions">
+              <button
+                type="button"
+                id="btn-inbox-enable-alerts"
+                className="btn-primary-xs"
+                disabled={notifBusy}
+                onClick={() => void handleEnableAlerts()}
+              >
+                {t('inbox.alertsEnableBtn')}
+              </button>
+              <button
+                type="button"
+                className="inbox-alerts-dismiss"
+                aria-label={t('common.close')}
+                onClick={() => {
+                  dismissSnapAlertsPrompt();
+                  setNotifPromptDismissed(true);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Received Sub-Tab (Actionable Unopened Mystery Snaps Only) */}
       {subTab === 'received' ? (
         receivedSnaps.length === 0 ? (
@@ -304,7 +364,7 @@ export function SocialInboxView({
                   <SentSnapActivity snapId={snap.id} />
                 </div>
                 <div className="snap-sent-actions">
-                  {!isExpired && (
+                  {!isExpired && snap.visibility !== 'friends_only' && (
                     <button
                       type="button"
                       className="btn-ghost-xs"
