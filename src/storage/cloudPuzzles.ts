@@ -152,12 +152,25 @@ export async function createCloudPuzzle(params: {
 
   const stats = computeProgressStats(params.initialState.pieces);
   const piecesJson = JSON.stringify(params.initialState.pieces);
+  const totalPieces = Math.max(1, Math.min(1200, Math.round(params.initialState.pieces.length)));
+  const rawSettings = params.initialState.settings;
+  const safeSettings: PuzzleSettings = {
+    targetPieceCount: Math.max(4, Math.min(1200, Math.round(rawSettings.targetPieceCount))),
+    rows: Math.max(2, Math.min(60, Math.round(rawSettings.rows))),
+    cols: Math.max(2, Math.min(60, Math.round(rawSettings.cols))),
+    rotationEnabled: Boolean(rawSettings.rotationEnabled),
+    sortingMode: rawSettings.sortingMode,
+    edgeDetection: rawSettings.edgeDetection,
+    initialPlacement: rawSettings.initialPlacement,
+    seed: Math.max(0, Math.trunc(rawSettings.seed)),
+    matTheme: rawSettings.matTheme,
+  };
 
   const docData: SavedPuzzleDoc = {
     ownerId: params.uid,
     title: safeTitle,
-    imageWidth: Math.round(params.width),
-    imageHeight: Math.round(params.height),
+    imageWidth: Math.max(32, Math.min(8192, Math.round(params.width))),
+    imageHeight: Math.max(32, Math.min(8192, Math.round(params.height))),
     photoStorageKind: storedPhoto.photoStorageKind,
     photoSource: storedPhoto.photoSource,
     ...(storedPhoto.thumbnailDataUrl ? { thumbnailDataUrl: storedPhoto.thumbnailDataUrl } : {}),
@@ -166,10 +179,13 @@ export async function createCloudPuzzle(params: {
     elapsedSeconds: Math.max(0, Math.round(params.initialState.elapsedSeconds)),
     completed: Boolean(params.initialState.completed || stats.isComplete),
     hasPlayedIntro: Boolean(params.initialState.hasPlayedIntro),
-    totalPieces: params.initialState.pieces.length,
-    placedConnections: stats.placedOnBoard,
-    progressPercent: params.initialState.completed ? 100 : stats.progressPercent,
-    settings: params.initialState.settings,
+    totalPieces,
+    placedConnections: Math.max(0, Math.min(totalPieces, Math.round(stats.placedOnBoard))),
+    progressPercent: Math.max(
+      0,
+      Math.min(100, Math.round(params.initialState.completed ? 100 : stats.progressPercent))
+    ),
+    settings: safeSettings,
     trays: sanitizeTrays(params.initialState.trays),
     piecesJson,
   };
@@ -178,6 +194,17 @@ export async function createCloudPuzzle(params: {
   try {
     await setDoc(doc(db, 'puzzles', params.id), docData);
   } catch (err) {
+    if (storedPhoto.photoStorageKind === 'firestore_photo') {
+      try {
+        await photoStorageProvider.deletePhoto({
+          puzzleId: params.id,
+          photoStorageKind: storedPhoto.photoStorageKind,
+          photoSource: storedPhoto.photoSource,
+        });
+      } catch {
+        // ignore cleanup failure
+      }
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }

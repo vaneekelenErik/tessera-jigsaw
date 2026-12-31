@@ -195,6 +195,7 @@ export function App() {
 
   const latestStateRef = useRef<PuzzleState | null>(null);
   const syncingUnsavedIdRef = useRef<string | null>(null);
+  const failedCloudSaveIdsRef = useRef<Set<string>>(new Set());
   const cameFromSignedOutInviteRef = useRef(false);
   const autoAcceptingInviteRef = useRef(false);
   const autoUnwrapSnapAfterAuthRef = useRef(false);
@@ -637,7 +638,14 @@ export function App() {
 
   // Save unsaved solo puzzles immediately upon sign-in
   useEffect(() => {
-    if (!user || !session || session.isSavedToCloud || !session.unsavedMeta || session.mysteryContext) {
+    if (
+      !user ||
+      !session ||
+      session.isSavedToCloud ||
+      !session.unsavedMeta ||
+      session.mysteryContext ||
+      failedCloudSaveIdsRef.current.has(session.id)
+    ) {
       return;
     }
     if (syncingUnsavedIdRef.current === session.id) return;
@@ -670,7 +678,9 @@ export function App() {
           };
         });
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error('[Tessera] Deferred cloud puzzle save failed:', err);
+        failedCloudSaveIdsRef.current.add(session.id);
         setAuthAlert({
           message: t('app.saveActiveError'),
           needsStandaloneBrowser: false,
@@ -763,7 +773,7 @@ export function App() {
 
       if (activeUser) {
         setProgressInfo({ percent: 94, message: t('app.savingLibrary') });
-        await createCloudPuzzle({
+        const saveParams = {
           uid: activeUser.uid,
           id,
           title: config.title,
@@ -773,8 +783,26 @@ export function App() {
           width: config.width,
           height: config.height,
           initialState,
-        });
-        savedToCloud = true;
+        };
+        try {
+          await createCloudPuzzle(saveParams);
+          savedToCloud = true;
+        } catch (firstErr) {
+          // One quick retry for transient mobile network / token hiccups
+          try {
+            await new Promise((r) => window.setTimeout(r, 400));
+            await createCloudPuzzle(saveParams);
+            savedToCloud = true;
+          } catch (retryErr) {
+            console.error('[Tessera] Cloud puzzle save failed at 94%:', firstErr, retryErr);
+            failedCloudSaveIdsRef.current.add(id);
+            setAuthAlert({
+              message: t('app.saveActiveError'),
+              needsStandaloneBrowser: false,
+              standaloneUrl: getStandaloneBrowserUrl(),
+            });
+          }
+        }
       }
 
       const imageUrl = URL.createObjectURL(config.imageBlob);
