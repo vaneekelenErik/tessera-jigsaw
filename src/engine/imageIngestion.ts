@@ -292,7 +292,7 @@ export function getLowResolutionWarning(
   const longest = Math.max(width, height);
 
   if (totalPieces >= 600 && longest < 1200) {
-    return `This photo (${width}×${height}px) is relatively small for ${totalPieces} pieces. Pieces may look slightly soft when zoomed in—consider 200–400 pieces for crispest detail.`;
+    return `This photo (${width}×${height}px) is relatively small for ${totalPieces} pieces. Pieces may look slightly soft when zoomed in. Try 200 to 400 pieces for the crispest detail.`;
   }
   if (pxPerPiece < 34) {
     return `Each piece averages ~${Math.round(pxPerPiece)}px from the source photo (${width}×${height}px). Choosing fewer pieces will keep fine details sharper.`;

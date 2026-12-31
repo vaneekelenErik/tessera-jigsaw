@@ -214,11 +214,11 @@ function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected, 
     html = html
       .replace(
         /<title>[^<]*<\/title>/,
-        '<title>Tessera — Fotopuzzels &amp; Mystery Snaps</title>'
+        '<title>Tessera | Fotopuzzels &amp; Mystery Snaps</title>'
       )
       .replace(
         /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
-        '<meta name="description" content="Tessera — persoonlijke fotopuzzels met slimme kleursortering, eigen bakjes en geheime Mystery Snaps voor vrienden." />'
+        '<meta name="description" content="Tessera: persoonlijke fotopuzzels met slimme kleursortering, eigen bakjes en geheime Mystery Snaps voor vrienden." />'
       );
   }
 

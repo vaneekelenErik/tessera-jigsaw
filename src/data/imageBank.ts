@@ -407,17 +407,17 @@ export const DAILY_FEATURED_WASGIJ: readonly DailyFeaturedWasgijItem[] = [
       nl: 'Zondagsbrunch aan de gracht',
     },
     boxTagline: {
-      en: 'Waiter, dachshund, seagull & a very tall cheese boat — puzzle what happens 2 minutes later!',
-      nl: 'Ober, teckel, meeuw & een hoge kaasboot — puzzel wat er 2 minuten later gebeurt!',
+      en: 'Waiter, dachshund, seagull & a very tall cheese boat. Puzzle what happens 2 minutes later!',
+      nl: 'Ober, teckel, meeuw & een hoge kaasboot. Puzzel wat er 2 minuten later gebeurt!',
     },
     hintsLeaflet: {
       en: [
-        'Start with the canal on the right: the cheese boat didn’t quite clear the brick bridge — look for yellow wheels floating in the water.',
+        'Start with the canal on the right: the cheese boat didn’t quite clear the brick bridge, so look for yellow wheels floating in the water.',
         'Check the orange-and-white striped café awning on the top left: that greedy seagull didn’t leave empty-beaked.',
         'In the lower-left terrace, follow the red apron and scattered croissants to see who won the tug-of-war with the dachshund’s leash!',
       ],
       nl: [
-        'Begin bij de gracht rechts: de kaasboot paste net niet onder de stenen brug door — zoek naar gele kazen in het water.',
+        'Begin bij de gracht rechts: de kaasboot paste net niet onder de stenen brug door, dus zoek naar gele kazen in het water.',
         'Kijk naar de oranje-wit gestreepte luifel linksboven: de brutale meeuw ging er niet met lege snavel vandoor.',
         'Volg linksonder op het terras het rode schort en de vliegende croissants om te zien hoe het afliep met de hondenriem!',
       ],
@@ -435,18 +435,18 @@ export const DAILY_FEATURED_WASGIJ: readonly DailyFeaturedWasgijItem[] = [
       nl: 'Paniek in het kunstmuseum',
     },
     boxTagline: {
-      en: 'Everyone is gasping and pointing past you — flip the camera 180° and puzzle what they see!',
-      nl: 'Iedereen schrikt en wijst jouw kant op — draai de camera 180° en puzzel wat ze zien!',
+      en: 'Everyone is gasping and pointing past you. Flip the camera 180° and puzzle what they see!',
+      nl: 'Iedereen schrikt en wijst jouw kant op. Draai de camera 180° en puzzel wat ze zien!',
     },
     hintsLeaflet: {
       en: [
         'Build the bottom edge first: you’ll spot the backs of the little girl in yellow overalls, the blue guard, and the red-cap school kids.',
-        'The center wall is framed in rich crimson velvet curtains between two tall marble columns — with a very famous portrait inside.',
+        'The center wall is framed in rich crimson velvet curtains between two tall marble columns, with a very famous portrait inside.',
         'Look near the wooden stepladder and marble pedestal: two unexpected furry art critics have taken over the exhibition!',
       ],
       nl: [
         'Leg eerst de onderrand: daar zie je de ruggen van het meisje in de gele tuinbroek, de bewaker en de schoolkinderen met rode petjes.',
-        'De middenwand heeft rode fluwelen gordijnen tussen marmeren zuilen — met een wereldberoemd portret in het midden.',
+        'De middenwand heeft rode fluwelen gordijnen tussen marmeren zuilen, met een wereldberoemd portret in het midden.',
         'Kijk rond de houten trap en de marmeren sokkel: twee onverwachte harige kunstcritici hebben de zaal overgenomen!',
       ],
     },

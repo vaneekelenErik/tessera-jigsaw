@@ -58,7 +58,8 @@ NON-NEGOTIABLE RULES:
 1. NO PHOTOREALISM: Lock a dense, vibrant, hand-drawn comic/Wimmelbilder illustration style (crisp ink outlines, rich watercolor/gouache fills, expressive faces, zero empty negative space, no text/speech bubbles, no white borders).
 2. WIDE CAMERA PULL-BACK: If the user uploaded a photo or close-up, ALWAYS pull the camera back into a wide establishing shot (over-the-shoulder, across the room, or reverse POV) using the uploaded photo strictly for character likenesses, outfits, and setting.
 3. OPPOSITE-WALL RULE (for twist="original" / 180-degree reverse POV): Explicitly describe a COMPLETELY DIFFERENT opposite wall/focal area behind the viewer so the image model never duplicates the Box Cover's background wall.
-4. JIGSAW PLAYABILITY: Specify bright even daylight, razor-sharp focus edge-to-edge (f/11 equivalent, zero bokeh/blur), and distinct visual storytelling in every quadrant.`;
+4. JIGSAW PLAYABILITY: Specify bright even daylight, razor-sharp focus edge-to-edge (f/11 equivalent, zero bokeh/blur), and distinct visual storytelling in every quadrant.
+5. NATURAL COPY: Never use em dashes (—) in titles, taglines, or hints. Use plain commas, colons, or periods instead.`;
 
 // =============================================================================
 // Quota Persistence (Lightweight JSON file + in-memory cache; ready for Firestore)
@@ -474,8 +475,8 @@ Return strict JSON only.`,
   while (hints.length < 3) {
     hints.push(
       locale === 'nl'
-        ? 'Let op de blikken en wijzende handen op de doos — elke aanwijzing komt terug in de puzzel!'
-        : 'Follow the characters’ eyelines and pointing hands on the box — every clue pays off!'
+        ? 'Let op de blikken en wijzende handen op de doos: elke aanwijzing komt terug in de puzzel!'
+        : 'Follow the characters’ eyelines and pointing hands on the box: every clue pays off!'
     );
   }
   return {
@@ -602,13 +603,13 @@ function pickSandboxWasgijPair(twistType, promptText, locale) {
           : 'Shock at the Grand Gallery',
       boxTagline:
         locale === 'nl'
-          ? 'Iedereen schrikt en wijst jouw kant op — draai de camera 180° en puzzel wat ze zien!'
-          : 'Everyone is gasping and pointing past you — flip the camera 180° and puzzle what they see!',
+          ? 'Iedereen schrikt en wijst jouw kant op. Draai de camera 180° en puzzel wat ze zien!'
+          : 'Everyone is gasping and pointing past you. Flip the camera 180° and puzzle what they see!',
       hintsLeaflet:
         locale === 'nl'
           ? [
               'Leg eerst de onderrand: daar zie je de ruggen van het meisje in de gele tuinbroek, de bewaker en de kinderen met rode petjes.',
-              'De middenwand heeft rode fluwelen gordijnen tussen marmeren zuilen — met een beroemd schilderij.',
+              'De middenwand heeft rode fluwelen gordijnen tussen marmeren zuilen, met een beroemd schilderij.',
               'Kijk rond de houten trap en de marmeren sokkel: twee eigenwijze katten hebben de zaal overgenomen!',
             ]
           : [
@@ -627,17 +628,17 @@ function pickSandboxWasgijPair(twistType, promptText, locale) {
         : 'Canal-Side Brunch Chaos',
     boxTagline:
       locale === 'nl'
-        ? 'Ober, teckel, meeuw & een hoge kaasboot — puzzel wat er 2 minuten later gebeurt!'
-        : 'Waiter, dachshund, seagull & a very tall cheese boat — puzzle what happens 2 minutes later!',
+        ? 'Ober, teckel, meeuw & een hoge kaasboot. Puzzel wat er 2 minuten later gebeurt!'
+        : 'Waiter, dachshund, seagull & a very tall cheese boat. Puzzle what happens 2 minutes later!',
     hintsLeaflet:
       locale === 'nl'
         ? [
-            'Begin bij de gracht rechts: de kaasboot paste net niet onder de brug door — zoek gele kazen in het water.',
+            'Begin bij de gracht rechts: de kaasboot paste net niet onder de brug door, dus zoek gele kazen in het water.',
             'Kijk naar de gestreepte luifel linksboven: de brutale meeuw ging er met een wafel vandoor.',
             'Volg linksonder het rode schort en de vliegende croissants rond de teckel!',
           ]
         : [
-            'Start on the canal to the right: the cheese boat clipped the low bridge — look for yellow wheels floating in the water.',
+            'Start on the canal to the right: the cheese boat clipped the low bridge, so look for yellow wheels floating in the water.',
             'Check the striped awning top-left: that greedy seagull didn’t leave empty-beaked.',
             'Follow the red apron and flying croissants in the lower-left terrace around the excited dachshund!',
           ],
@@ -916,7 +917,7 @@ export async function handleAiApiRequest(req, res, url, normalizedPath, { client
       code,
       error:
         code === 'SAFETY_BLOCKED'
-          ? 'We could not generate that scene — try tweaking your description.'
+          ? 'We could not generate that scene. Try tweaking your description.'
           : err?.message || 'AI generation failed. Your credit was not used.',
     });
     return true;
