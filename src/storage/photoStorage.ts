@@ -92,34 +92,58 @@ async function decodeImageSource(blob: Blob): Promise<DecodedImageSource> {
   }
 }
 
+let cachedWebpEncodeSupported: boolean | null = null;
+
 async function canvasToBlobBytes(
   canvas: HTMLCanvasElement,
   mime: 'image/webp' | 'image/jpeg',
   quality: number
 ): Promise<{ bytes: Uint8Array; mimeType: 'image/webp' | 'image/jpeg' } | null> {
+  if (mime === 'image/webp' && cachedWebpEncodeSupported === false) {
+    return null;
+  }
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), mime, quality)
   );
   if (!blob || blob.size < 16) return null;
-  // Safari returns image/png when asked for image/webp — reject unintended PNG fallback
-  if (mime === 'image/webp' && blob.type !== 'image/webp') return null;
+  // Safari returns image/png when asked for image/webp — remember once so we never waste time encoding throwaway PNGs
+  if (mime === 'image/webp') {
+    if (blob.type !== 'image/webp') {
+      cachedWebpEncodeSupported = false;
+      return null;
+    }
+    cachedWebpEncodeSupported = true;
+  }
   if (mime === 'image/jpeg' && blob.type !== 'image/jpeg') return null;
   const buf = await blob.arrayBuffer();
   return { bytes: new Uint8Array(buf), mimeType: mime };
 }
 
-/**
- * Encodes a photo into native binary bytes (<= 800 KB) using hardware/native browser codecs:
- * 1. If original file is already a crisp web format <= 800 KB & <= 2048 px, store untouched (0 re-encode loss).
- * 2. Otherwise encode with fast native WebP -> JPEG across progressive resolution & quality steps (~80-250ms,
- *    avoiding 3.5 MB WASM AVIF downloads and 100+ MB mobile RAM spikes).
- */
-export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
+export interface EncodedCloudPhoto {
   bytes: Uint8Array;
   mimeType: 'image/avif' | 'image/webp' | 'image/jpeg' | 'image/png';
   width: number;
   height: number;
-}> {
+}
+
+export interface EncodeCloudPhotoOptions {
+  maxEdge?: number;
+  maxBytes?: number;
+}
+
+/**
+ * Encodes a photo into native binary bytes using hardware/native browser codecs:
+ * 1. If original file is already a crisp web format <= maxBytes & <= maxEdge, store untouched (0 re-encode loss).
+ * 2. Otherwise encode with fast native WebP -> JPEG across progressive resolution & quality steps (~80-250ms,
+ *    avoiding 3.5 MB WASM AVIF downloads and 100+ MB mobile RAM spikes).
+ */
+export async function encodeCloudPhotoBytes(
+  blob: Blob,
+  options?: EncodeCloudPhotoOptions
+): Promise<EncodedCloudPhoto> {
+  const maxEdgeCap = Math.max(720, Math.min(2600, options?.maxEdge ?? CLOUD_PHOTO_MAX_EDGE));
+  const maxBytes = Math.max(120_000, Math.min(MAX_FIRESTORE_IMAGE_BYTES, options?.maxBytes ?? MAX_FIRESTORE_IMAGE_BYTES));
+
   const decoded = await decodeImageSource(blob);
   try {
     const srcW = Math.round(decoded.width);
@@ -129,10 +153,10 @@ export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
     // Zero-loss fast path: already crisp & within our binary budget!
     if (
       blob.size >= 16 &&
-      blob.size <= MAX_FIRESTORE_IMAGE_BYTES &&
+      blob.size <= maxBytes &&
       srcW >= 32 &&
       srcH >= 32 &&
-      Math.max(srcW, srcH) <= CLOUD_PHOTO_MAX_EDGE &&
+      Math.max(srcW, srcH) <= maxEdgeCap &&
       (srcMime === 'image/avif' ||
         srcMime === 'image/webp' ||
         srcMime === 'image/jpeg' ||
@@ -147,8 +171,10 @@ export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
       };
     }
 
-    const edgeSteps = [CLOUD_PHOTO_MAX_EDGE, 1600, 1280, 960];
-    const qualities = [0.86, 0.78, 0.70, 0.60, 0.50];
+    const edgeSteps = Array.from(
+      new Set([maxEdgeCap, Math.min(maxEdgeCap, 1600), Math.min(maxEdgeCap, 1280), 960])
+    );
+    const qualities = [0.84, 0.76, 0.68, 0.58, 0.48];
 
     for (const maxEdge of edgeSteps) {
       const scale = Math.min(1, maxEdge / Math.max(srcW, srcH, 1));
@@ -166,13 +192,14 @@ export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
 
       for (const q of qualities) {
         const webpRes = await canvasToBlobBytes(canvas, 'image/webp', q);
-        if (webpRes && webpRes.bytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+        if (webpRes && webpRes.bytes.byteLength <= maxBytes) {
           canvas.width = 0;
           canvas.height = 0;
           return { bytes: webpRes.bytes, mimeType: 'image/webp', width: w, height: h };
         }
+        // Only try JPEG when WebP isn't supported or WebP exceeded budget at this quality
         const jpgRes = await canvasToBlobBytes(canvas, 'image/jpeg', q);
-        if (jpgRes && jpgRes.bytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+        if (jpgRes && jpgRes.bytes.byteLength <= maxBytes) {
           canvas.width = 0;
           canvas.height = 0;
           return { bytes: jpgRes.bytes, mimeType: 'image/jpeg', width: w, height: h };
@@ -182,7 +209,7 @@ export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
       canvas.height = 0;
     }
 
-    // Guaranteed compact fallback under MAX_FIRESTORE_IMAGE_BYTES
+    // Guaranteed compact fallback under maxBytes
     const fbScale = Math.min(1, 720 / Math.max(srcW, srcH, 1));
     const fw = Math.max(32, Math.min(4096, Math.round(srcW * fbScale)));
     const fh = Math.max(32, Math.min(4096, Math.round(srcH * fbScale)));
@@ -195,7 +222,7 @@ export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
 
     for (const q of [0.55, 0.42, 0.30]) {
       const fbRes = await canvasToBlobBytes(fbCanvas, 'image/jpeg', q);
-      if (fbRes && fbRes.bytes.byteLength <= MAX_FIRESTORE_IMAGE_BYTES) {
+      if (fbRes && fbRes.bytes.byteLength <= maxBytes) {
         fbCanvas.width = 0;
         fbCanvas.height = 0;
         return { bytes: fbRes.bytes, mimeType: 'image/jpeg', width: fw, height: fh };

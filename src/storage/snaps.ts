@@ -19,7 +19,7 @@ import {
   encryptSnapPayload,
   generateSnapId,
 } from '../engine/snapCrypto';
-import { encodeCloudPhotoBytes } from './photoStorage';
+import { encodeCloudPhotoBytes, type EncodedCloudPhoto } from './photoStorage';
 import { getOrCreateFriendInviteToken } from './friends';
 import {
   NO_EXPIRY_SENTINEL,
@@ -31,9 +31,17 @@ import {
   type SolvedSnapRecord,
 } from '../types/social';
 
+// Snaps are 6-50 pieces: 1600px <= 380 KB keeps mobile uploads 2-3x faster with crisp detail
+export const SNAP_PHOTO_ENCODE_OPTIONS = {
+  maxEdge: 1600,
+  maxBytes: 380_000,
+} as const;
+
 export interface CreateMysterySnapInput {
   sender: PublicUserProfile;
   imageBlob: Blob;
+  preEncodedPhoto?: Promise<EncodedCloudPhoto> | EncodedCloudPhoto;
+  preFetchedInviteToken?: Promise<string> | string;
   visibility: SnapVisibility;
   recipientIds?: string[];
   recipientNames?: string[];
@@ -138,12 +146,8 @@ export async function createMysterySnap(
     throw new Error('Select at least one friend for a Private (Friends Only) Snap.');
   }
 
-  let inviteToken: string | undefined;
-  if (visibility === 'invite_link') {
-    if (!sender.handle) {
-      throw new Error('Claim your @handle first so your Snap Invite can automatically connect you as friends.');
-    }
-    inviteToken = await getOrCreateFriendInviteToken(sender);
+  if (visibility === 'invite_link' && !sender.handle) {
+    throw new Error('Claim your @handle first so your Snap Invite can automatically connect you as friends.');
   }
 
   const passcode = (input.passcode ?? '').trim();
@@ -151,7 +155,16 @@ export async function createMysterySnap(
     throw new Error('Passcode must be 4–32 characters.');
   }
 
-  const encoded = await encodeCloudPhotoBytes(imageBlob);
+  const [encoded, inviteToken] = await Promise.all([
+    input.preEncodedPhoto
+      ? Promise.resolve(input.preEncodedPhoto)
+      : encodeCloudPhotoBytes(imageBlob, SNAP_PHOTO_ENCODE_OPTIONS),
+    visibility === 'invite_link'
+      ? input.preFetchedInviteToken
+        ? Promise.resolve(input.preFetchedInviteToken)
+        : getOrCreateFriendInviteToken(sender)
+      : Promise.resolve(undefined),
+  ]);
   const snapId = generateSnapId();
   const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
   const now = Date.now();

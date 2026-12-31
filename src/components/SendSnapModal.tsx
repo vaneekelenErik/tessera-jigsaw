@@ -24,8 +24,14 @@ import {
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { computeAspectGrid } from '../engine/grid';
 import { ingestImageBlob, validateImageFile } from '../engine/imageIngestion';
-import { createMysterySnap } from '../storage/snaps';
-import { claimUserHandle, getFriendPeerInfo, isValidHandle } from '../storage/friends';
+import { createMysterySnap, SNAP_PHOTO_ENCODE_OPTIONS } from '../storage/snaps';
+import { encodeCloudPhotoBytes, type EncodedCloudPhoto } from '../storage/photoStorage';
+import {
+  claimUserHandle,
+  getFriendPeerInfo,
+  getOrCreateFriendInviteToken,
+  isValidHandle,
+} from '../storage/friends';
 import type {
   FriendshipRecord,
   MysterySnapDoc,
@@ -216,6 +222,30 @@ export function SendSnapModal({
   const effectiveHeight = localPhoto?.height ?? imageHeight;
   const effectivePreviewUrl = localPhoto?.previewUrl ?? previewUrl;
 
+  // Pre-compress the photo in the background while the user picks friends / teaser / size
+  const preEncodedRef = useRef<{ blob: Blob; promise: Promise<EncodedCloudPhoto> } | null>(null);
+  const preFetchedTokenRef = useRef<{ uid: string; promise: Promise<string> } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !effectiveBlob) {
+      preEncodedRef.current = null;
+      return;
+    }
+    if (preEncodedRef.current?.blob === effectiveBlob) return;
+    const promise = encodeCloudPhotoBytes(effectiveBlob, SNAP_PHOTO_ENCODE_OPTIONS);
+    // Attach silent catch so an unawaited background rejection never logs unhandledrejection
+    promise.catch(() => {});
+    preEncodedRef.current = { blob: effectiveBlob, promise };
+  }, [isOpen, effectiveBlob]);
+
+  useEffect(() => {
+    if (!isOpen || !senderProfile?.handle) return;
+    if (preFetchedTokenRef.current?.uid === senderProfile.uid) return;
+    const promise = getOrCreateFriendInviteToken(senderProfile);
+    promise.catch(() => {});
+    preFetchedTokenRef.current = { uid: senderProfile.uid, promise };
+  }, [isOpen, senderProfile]);
+
   const gridInfo = useMemo(
     () => computeAspectGrid(effectiveWidth || 1200, effectiveHeight || 900, targetPieces),
     [effectiveWidth, effectiveHeight, targetPieces]
@@ -284,9 +314,18 @@ export function SendSnapModal({
         (uid) => acceptedFriends.find((f) => f.uid === uid)?.displayName ?? t('common.friend')
       );
 
+      const preEncodedPhoto =
+        preEncodedRef.current?.blob === effectiveBlob ? preEncodedRef.current.promise : undefined;
+      const preFetchedInviteToken =
+        visibility === 'invite_link' && preFetchedTokenRef.current?.uid === senderProfile.uid
+          ? preFetchedTokenRef.current.promise
+          : undefined;
+
       const res = await createMysterySnap({
         sender: senderProfile,
         imageBlob: effectiveBlob,
+        preEncodedPhoto,
+        preFetchedInviteToken,
         visibility,
         recipientIds: visibility === 'friends_only' ? selectedFriendUids : [],
         recipientNames: visibility === 'friends_only' ? recipientNames : [],
@@ -309,6 +348,8 @@ export function SendSnapModal({
       });
       onSnapCreated?.(res.snap);
     } catch (err) {
+      preEncodedRef.current = null;
+      preFetchedTokenRef.current = null;
       setError(localizeError(err, 'sendSnap.sendFailedErr'));
     } finally {
       setSending(false);
