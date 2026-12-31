@@ -5754,6 +5754,9 @@ button,
 }
 
 .snap-vis-group-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -7058,13 +7061,21 @@ button,
 }
 
 .friend-stat-pill {
-  font-size: 0.78rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
   color: var(--ink-secondary);
   background: var(--bg-studio);
   border: 1px solid var(--border-subtle);
-  padding: 5px 11px;
+  padding: 6px 12px;
   border-radius: 999px;
+}
+
+.friend-stat-pill strong {
+  font-weight: 600;
+  color: var(--ink-primary);
 }
 
 .friends-detail-cta {
@@ -7081,6 +7092,9 @@ button,
 
 .friends-history-heading {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.76rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -7102,6 +7116,12 @@ button,
   border-radius: 12px;
   background: var(--bg-studio);
   border: 1px solid var(--border-subtle);
+}
+
+.friend-history-row .btn-primary-xs {
+  height: var(--ctrl-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-ctrl);
 }
 
 .friend-history-row.is-action {
@@ -7191,13 +7211,89 @@ button,
   }
 }
 
+/* ============================================================================
+   Whole-App Design System & 4px Spacing Consistency Pass
+   ============================================================================ */
+.friends-add-bar {
+  width: 100%;
+}
+
+.mystery-lb-emoji {
+  font-size: 0.96rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.social-card {
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+
+.library-card,
+.library-card.is-solved-snap {
+  border-radius: var(--radius-card);
+}
+
+.snap-text-input {
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-ctrl);
+}
+
+.profile-handle-input {
+  min-height: var(--ctrl-sm);
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+}
+
 @media (max-width: 680px) {
+  .studio-create-layout,
+  .studio-create-stack {
+    gap: var(--space-4);
+  }
+
+  .upload-dropzone,
+  .photo-preview-card,
+  .config-panel,
+  .library-empty {
+    border-radius: var(--radius-card);
+  }
+
+  .config-panel {
+    padding: var(--space-4);
+    gap: var(--space-4);
+  }
+
+  .library-empty {
+    padding: var(--space-6) var(--space-5);
+    gap: var(--space-3);
+  }
+
+  .send-snap-modal {
+    padding: var(--space-5) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+    gap: var(--space-4);
+  }
+
+  .auth-screen-card {
+    padding: var(--space-5) var(--space-4);
+    border-radius: var(--radius-lg);
+    gap: var(--space-3);
+  }
+
+  .completion-card {
+    padding: var(--space-5) var(--space-4) var(--space-4);
+    gap: var(--space-3);
+  }
+
   .section-segmented-switch {
     max-width: 100%;
   }
 
-  /* Prevent iOS Safari auto-zoom on inputs */
-  .social-at-input input {
+  /* Prevent iOS Safari auto-zoom on all mobile inputs */
+  .social-at-input input,
+  .snap-text-input,
+  .profile-handle-input {
     font-size: 16px;
   }
 
@@ -7217,7 +7313,8 @@ button,
 
   .snap-inbox-item,
   .snap-sent-item {
-    padding: var(--space-3);
+    padding: var(--space-3) 14px;
     gap: var(--space-3);
   }
 }
+

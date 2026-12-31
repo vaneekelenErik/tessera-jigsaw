@@ -775,11 +775,11 @@ export function FriendsView({
 
               <div className="friends-detail-stats">
                 <div className="friend-stat-pill">
-                  <strong className="mono-num">{sharedHistory.length}</strong>
+                  <strong className="mono-num">{sharedHistory.length}</strong>{' '}
                   <span>{t('friends.detailStatExchanged')}</span>
                 </div>
                 <div className="friend-stat-pill">
-                  <strong className="mono-num">{solvedWithSelectedCount}</strong>
+                  <strong className="mono-num">{solvedWithSelectedCount}</strong>{' '}
                   <span>{t('friends.detailStatSolved')}</span>
                 </div>
               </div>

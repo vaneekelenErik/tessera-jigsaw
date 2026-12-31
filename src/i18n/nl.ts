@@ -470,7 +470,7 @@ export const nl: Record<TranslationKey, string> = {
   'friends.detailSolvedByYou': 'Door jou opgelost',
   'friends.detailWaitingUnwrap': 'Wacht op uitpakken',
   'friends.detailStatExchanged': 'Snaps gedeeld',
-  'friends.detailStatSolved': 'Opgelost',
+  'friends.detailStatSolved': 'opgelost',
   'friends.cancelRequest': 'Intrekken',
 
   // Puzzle Workspace & Board

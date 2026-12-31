@@ -468,7 +468,7 @@ export const en = {
   'friends.detailSolvedByYou': 'Solved by you',
   'friends.detailWaitingUnwrap': 'Waiting to unwrap',
   'friends.detailStatExchanged': 'Snaps shared',
-  'friends.detailStatSolved': 'Solved',
+  'friends.detailStatSolved': 'solved',
   'friends.cancelRequest': 'Cancel',
 
   // Puzzle Workspace & Board
