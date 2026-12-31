@@ -7829,5 +7829,122 @@ button,
   color: var(--ink-primary);
 }
 
+/* ============================================================================
+   Create Tab Mode Split: Solo Puzzle | Send a Snap (Inline Composer)
+   ============================================================================ */
+.studio-create-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group-md);
+}
 
+.create-mode-switch-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
 
+.photo-preview-bar.is-snap-mode {
+  justify-content: space-between;
+}
+
+.snap-photo-ready-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent-warm);
+  min-width: 0;
+}
+
+.send-snap-inline-panel {
+  gap: var(--space-group-sm);
+}
+
+.send-snap-inline-panel .send-snap-body {
+  padding: 0;
+  overflow: visible;
+  gap: var(--space-group-sm);
+}
+
+.send-snap-inline-panel .send-snap-success {
+  padding: var(--space-tight) 0 0;
+}
+
+.send-snap-footer.is-inline {
+  justify-content: stretch;
+  padding-top: var(--space-tight);
+  border-top: none;
+  margin-top: 0;
+}
+
+.send-snap-footer.is-inline .btn-start-puzzle {
+  width: 100%;
+  margin-top: 0;
+}
+
+.snap-guest-inline-card {
+  gap: var(--space-group-md);
+}
+
+.snap-guest-inline-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-group-sm);
+  padding: var(--space-group-md) var(--space-tight) var(--space-tight);
+}
+
+.snap-guest-inline-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm);
+  display: grid;
+  place-items: center;
+}
+
+.snap-guest-inline-body h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.snap-guest-inline-body p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.snap-guest-inline-body .btn-start-puzzle {
+  width: 100%;
+  margin-top: var(--space-tight);
+}
+
+.snap-inline-loading {
+  margin: 0;
+  padding: var(--space-group-md) 0;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 680px) {
+  .studio-create-workspace {
+    gap: var(--space-group-sm);
+  }
+
+  .create-mode-switch-wrap {
+    width: 100%;
+  }
+
+  .create-mode-switch-wrap .section-segmented-switch {
+    max-width: 100%;
+  }
+}

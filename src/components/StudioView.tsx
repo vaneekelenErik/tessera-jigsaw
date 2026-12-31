@@ -63,6 +63,7 @@ import { SendSnapModal } from './SendSnapModal';
 import { SocialInboxView } from './SocialInboxView';
 
 export type StudioTab = 'create' | 'inbox' | 'puzzles' | 'friends';
+type CreateMode = 'solo' | 'snap';
 type PuzzlesFilter = 'in_progress' | 'completed' | 'snaps';
 
 const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
@@ -183,6 +184,7 @@ export function StudioView({
   onDeleteSolvedSnap,
 }: StudioViewProps) {
   const { t, localizeError } = useI18n();
+  const [createMode, setCreateMode] = useState<CreateMode>('solo');
   const [puzzlesFilter, setPuzzlesFilter] = useState<PuzzlesFilter>('in_progress');
   const [selectedFriendUid, setSelectedFriendUid] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -205,6 +207,11 @@ export function StudioView({
   // Optional crop preview for extreme aspect ratios or custom framing
   const [showCropTools, setShowCropTools] = useState(false);
   const [cropPreset, setCropPreset] = useState<CropPreset>('original');
+  const [croppedSnapPhoto, setCroppedSnapPhoto] = useState<{
+    blob: Blob;
+    width: number;
+    height: number;
+  } | null>(null);
 
   // Modular setup toggles (PRD 3.2 & 3.3)
   const [targetPieces, setTargetPieces] = useState(100);
@@ -218,13 +225,9 @@ export function StudioView({
   const [matTheme, setMatTheme] = useState<MatTheme>('dark');
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
-  // Send Mystery Snap modal state (supports Studio photo OR direct Reply / Friend Snap flow)
+  // Send Mystery Snap modal state (direct Reply / Friend Snap modal flows)
   const [sendSnapOpen, setSendSnapOpen] = useState(false);
   const [sendSnapBlob, setSendSnapBlob] = useState<Blob | null>(null);
-  const [sendSnapDims, setSendSnapDims] = useState<{ width: number; height: number }>({
-    width: 1200,
-    height: 900,
-  });
   const [directFriendTarget, setDirectFriendTarget] = useState<SnapReplyTarget | null>(null);
   const [isReplyModalFlow, setIsReplyModalFlow] = useState(false);
 
@@ -407,34 +410,31 @@ export function StudioView({
     });
   };
 
-  const handlePrepareSendSnap = async () => {
-    if (!user) {
-      onOpenAuth('signup');
+  // Prepare cropped photo automatically when Send a Snap mode is active with a crop preset
+  useEffect(() => {
+    if (createMode !== 'snap' || !activeCropRect || !sourceBlob || !ingested) {
+      setCroppedSnapPhoto(null);
       return;
     }
-    if (!ingested || !sourceBlob) return;
-
-    let finalBlob = ingested.blob;
-    let finalW = ingested.width;
-    let finalH = ingested.height;
-
-    if (activeCropRect) {
-      setIngestingLabel(t('studio.preparingPhoto'));
-      try {
-        const cropped = await ingestImageBlob(sourceBlob, titleDraft || ingested.title, activeCropRect);
-        finalBlob = cropped.blob;
-        finalW = cropped.width;
-        finalH = cropped.height;
+    let cancelled = false;
+    void ingestImageBlob(sourceBlob, ingested.title, activeCropRect)
+      .then((cropped) => {
         URL.revokeObjectURL(cropped.previewUrl);
-      } finally {
-        setIngestingLabel(null);
-      }
-    }
-
-    setSendSnapBlob(finalBlob);
-    setSendSnapDims({ width: finalW, height: finalH });
-    setSendSnapOpen(true);
-  };
+        if (!cancelled) {
+          setCroppedSnapPhoto({
+            blob: cropped.blob,
+            width: cropped.width,
+            height: cropped.height,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCroppedSnapPhoto(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [createMode, activeCropRect, sourceBlob, ingested]);
 
   const solvedSnapIds = useMemo(() => new Set(solvedSnaps.map((s) => s.snapId)), [solvedSnaps]);
 
@@ -648,454 +648,558 @@ export function StudioView({
       <main className="studio-main">
         {activeTab === 'create' ? (
           <div className="studio-create-stack">
-            <div className="studio-create-layout">
-            {/* Left Column: Photo Picker + Preview */}
-            <section className="studio-photo-column" aria-label={t('studio.choosePhotoAria')}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                id="input-photo-upload"
-                className="sr-only"
-                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                onChange={(e) => {
-                  handleFileSelected(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-              <input
-                ref={cameraInputRef}
-                type="file"
-                id="input-photo-camera"
-                className="sr-only"
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => {
-                  handleFileSelected(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-
-              {!ingested ? (
+            <div className="studio-create-workspace">
+              {/* Top Mode Switch: Solo Puzzle | Send a Snap */}
+              <div className="create-mode-switch-wrap">
                 <div
-                  id="photo-dropzone"
-                  className={`upload-dropzone${isDragOver ? ' is-drag-over' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDragOver(true);
-                  }}
-                  onDragLeave={() => setIsDragOver(false)}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      fileInputRef.current?.click();
-                    }
-                  }}
+                  id="create-mode-switch"
+                  className="section-segmented-switch"
+                  role="tablist"
+                  aria-label={t('studio.modeAria')}
                 >
-                  <div className="upload-icon-circle">
-                    <Upload size={22} />
-                  </div>
-                  <h2 className="upload-heading">{t('studio.dropHeading')}</h2>
-                  <p className="upload-sub">{t('studio.dropSub')}</p>
-                  <div className="upload-cta-row">
-                    <span className="btn-primary-warm upload-cta">{t('studio.choosePhoto')}</span>
-                    <button
-                      type="button"
-                      id="btn-take-camera-photo"
-                      className="btn-secondary-soft upload-cta"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        cameraInputRef.current?.click();
-                      }}
-                    >
-                      <Camera size={15} />
-                      <span>{t('studio.takePhoto')}</span>
-                    </button>
-                  </div>
                   <button
                     type="button"
-                    className="upload-sample-link"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      document
-                        .getElementById('sample-gallery-section')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    id="subtab-create-solo"
+                    role="tab"
+                    aria-selected={createMode === 'solo'}
+                    className={`section-seg-btn${createMode === 'solo' ? ' is-active' : ''}`}
+                    onClick={() => setCreateMode('solo')}
+                  >
+                    <Grid3x3 size={15} />
+                    <span>{t('studio.modeSolo')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="subtab-create-snap"
+                    role="tab"
+                    aria-selected={createMode === 'snap'}
+                    className={`section-seg-btn${createMode === 'snap' ? ' is-active' : ''}`}
+                    onClick={() => setCreateMode('snap')}
+                  >
+                    <Send size={15} />
+                    <span>{t('studio.modeSnap')}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="studio-create-layout">
+              {/* Left Column: Shared Photo Picker + Preview (preserved across Solo <-> Snap) */}
+              <section className="studio-photo-column" aria-label={t('studio.choosePhotoAria')}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  id="input-photo-upload"
+                  className="sr-only"
+                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                  onChange={(e) => {
+                    handleFileSelected(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  id="input-photo-camera"
+                  className="sr-only"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => {
+                    handleFileSelected(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+
+                {!ingested ? (
+                  <div
+                    id="photo-dropzone"
+                    className={`upload-dropzone${isDragOver ? ' is-drag-over' : ''}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
                     }}
                   >
-                    {t('studio.trySampleLink')}
-                  </button>
-                </div>
-              ) : (
-                <div className="photo-preview-card">
-                  <div className="photo-preview-stage">
-                    <div className="photo-crop-frame">
-                      <img
-                        src={ingested.previewUrl}
-                        alt={titleDraft || ingested.title}
-                        className="photo-preview-img"
-                      />
-                      {/* Visual Crop Mask Overlay when cropping */}
-                      {activeCropRect && (
-                        <div
-                          className="crop-preview-box"
-                          style={{
-                            left: `${activeCropRect.x * 100}%`,
-                            top: `${activeCropRect.y * 100}%`,
-                            width: `${activeCropRect.w * 100}%`,
-                            height: `${activeCropRect.h * 100}%`,
-                          }}
+                    <div className="upload-icon-circle">
+                      {createMode === 'snap' ? <Camera size={22} /> : <Upload size={22} />}
+                    </div>
+                    <h2 className="upload-heading">
+                      {createMode === 'snap' ? t('studio.snapDropHeading') : t('studio.dropHeading')}
+                    </h2>
+                    <p className="upload-sub">
+                      {createMode === 'snap' ? t('studio.snapDropSub') : t('studio.dropSub')}
+                    </p>
+                    <div className="upload-cta-row">
+                      <span className="btn-primary-warm upload-cta">{t('studio.choosePhoto')}</span>
+                      <button
+                        type="button"
+                        id="btn-take-camera-photo"
+                        className="btn-secondary-soft upload-cta"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          cameraInputRef.current?.click();
+                        }}
+                      >
+                        <Camera size={15} />
+                        <span>{t('studio.takePhoto')}</span>
+                      </button>
+                    </div>
+                    {createMode === 'solo' && (
+                      <button
+                        type="button"
+                        className="upload-sample-link"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          document
+                            .getElementById('sample-gallery-section')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                      >
+                        {t('studio.trySampleLink')}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="photo-preview-card">
+                    <div className="photo-preview-stage">
+                      <div className="photo-crop-frame">
+                        <img
+                          src={ingested.previewUrl}
+                          alt={titleDraft || ingested.title}
+                          className="photo-preview-img"
                         />
+                        {/* Visual Crop Mask Overlay when cropping */}
+                        {activeCropRect && (
+                          <div
+                            className="crop-preview-box"
+                            style={{
+                              left: `${activeCropRect.x * 100}%`,
+                              top: `${activeCropRect.y * 100}%`,
+                              width: `${activeCropRect.w * 100}%`,
+                              height: `${activeCropRect.h * 100}%`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className={`photo-preview-bar${createMode === 'snap' ? ' is-snap-mode' : ''}`}
+                    >
+                      {createMode === 'solo' ? (
+                        <input
+                          type="text"
+                          id="input-puzzle-title"
+                          className="photo-title-input"
+                          value={titleDraft}
+                          onChange={(e) => setTitleDraft(e.target.value)}
+                          placeholder={t('studio.namePuzzlePlaceholder')}
+                          maxLength={48}
+                          aria-label={t('studio.puzzleTitleAria')}
+                        />
+                      ) : (
+                        <span className="snap-photo-ready-badge">
+                          <Sparkles size={14} />
+                          <span>{t('studio.snapPhotoReady')}</span>
+                        </span>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="photo-preview-bar">
-                    <input
-                      type="text"
-                      id="input-puzzle-title"
-                      className="photo-title-input"
-                      value={titleDraft}
-                      onChange={(e) => setTitleDraft(e.target.value)}
-                      placeholder={t('studio.namePuzzlePlaceholder')}
-                      maxLength={48}
-                      aria-label={t('studio.puzzleTitleAria')}
-                    />
-                    <div className="photo-preview-actions">
-                      <button
-                        type="button"
-                        className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}`}
-                        onClick={() => setShowCropTools((v) => !v)}
-                        title={t('studio.cropTitle')}
-                      >
-                        <Crop size={14} />
-                        <span>{t('studio.crop')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost-sm"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <Upload size={14} />
-                        <span>{t('common.change')}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {showCropTools && (
-                    <div className="crop-toolbar">
-                      <div className="crop-toolbar-label">
-                        <Crop size={14} />
-                        <span>
-                          {ingested.isExtremeAspect
-                            ? t('studio.cropExtremeHint')
-                            : t('studio.cropLabel')}
-                        </span>
-                      </div>
-                      <div className="crop-preset-row">
-                        {(['original', '4:3', '3:2', '1:1', '16:9'] as CropPreset[]).map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            className={`preset-chip${cropPreset === preset ? ' is-active' : ''}`}
-                            onClick={() => setCropPreset(preset)}
-                          >
-                            {preset === 'original' ? t('studio.cropOriginal') : preset}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {uploadError && (
-                <div className="studio-alert is-error" role="alert">
-                  <AlertTriangle size={16} />
-                  <span>{uploadError}</span>
-                </div>
-              )}
-            </section>
-
-            {/* Right Column: Primary Puzzle Choices + Progressive Disclosure for Advanced Options */}
-            <section className="studio-config-column" aria-label={t('studio.setupAria')}>
-              <div className="config-panel">
-                <div className="config-header">
-                  <Sliders size={17} />
-                  <h2>{t('studio.setupTitle')}</h2>
-                </div>
-
-                {/* 1. Piece Count (50 to 800) with exact aspect-matched grid readout */}
-                <div className="config-group">
-                  <div className="config-label-row">
-                    <label htmlFor="slider-piece-count" className="config-label">
-                      {t('studio.pieceCount')}
-                    </label>
-                    <span id="grid-dimensions-readout" className="grid-readout mono-num">
-                      {t('studio.pieceCountReadout', {
-                        count: gridInfo.actualCount,
-                        cols: gridInfo.cols,
-                        rows: gridInfo.rows,
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="preset-row">
-                    {PIECE_PRESETS.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        id={`btn-pieces-${n}`}
-                        className={`preset-chip mono-num${targetPieces === n ? ' is-active' : ''}`}
-                        onClick={() => setTargetPieces(n)}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-
-                  <input
-                    id="slider-piece-count"
-                    type="range"
-                    min={6}
-                    max={800}
-                    step={2}
-                    value={targetPieces}
-                    onChange={(e) => setTargetPieces(Number(e.target.value))}
-                    className="warm-slider"
-                    aria-label={t('studio.pieceSliderAria')}
-                  />
-
-                  {lowResWarning && (
-                    <div className="studio-alert is-warn" role="status">
-                      <AlertTriangle size={15} />
-                      <span>{lowResWarning}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 2. Piece Orientation */}
-                <div className="config-group">
-                  <span className="config-label">
-                    <RotateCw size={14} /> {t('studio.rotation')}
-                  </span>
-                  <div className="segmented-two">
-                    <button
-                      type="button"
-                      id="btn-rotation-off"
-                      className={`seg-btn${!rotationEnabled ? ' is-active' : ''}`}
-                      onClick={() => setRotationEnabled(false)}
-                    >
-                      <strong>{t('common.upright')}</strong>
-                      <span>{t('studio.rotationOffSub')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="btn-rotation-on"
-                      className={`seg-btn${rotationEnabled ? ' is-active' : ''}`}
-                      onClick={() => setRotationEnabled(true)}
-                    >
-                      <strong>{t('common.turns90')}</strong>
-                      <span>{t('studio.rotationOnSub')}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3. Modular Sorting Mode */}
-                <div className="config-group">
-                  <span className="config-label">
-                    <Sparkles size={14} /> {t('studio.trays')}
-                  </span>
-                  <div className="segmented-two">
-                    <button
-                      type="button"
-                      id="btn-sort-auto"
-                      className={`seg-btn${sortingMode === 'auto' ? ' is-active' : ''}`}
-                      onClick={() => setSortingMode('auto')}
-                    >
-                      <strong>{t('studio.autoSort')}</strong>
-                      <span>{t('studio.autoSortSub')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      id="btn-sort-manual"
-                      className={`seg-btn${sortingMode === 'manual' ? ' is-active' : ''}`}
-                      onClick={() => setSortingMode('manual')}
-                    >
-                      <strong>{t('studio.manual')}</strong>
-                      <span>{t('studio.manualSub')}</span>
-                    </button>
-                  </div>
-
-                  {sortingMode === 'manual' && (
-                    <div className="sub-option-row">
-                      <span className="sub-option-label">{t('studio.startPiecesIn')}</span>
-                      <div className="inline-pills">
+                      <div className="photo-preview-actions">
                         <button
                           type="button"
-                          className={`preset-chip${initialPlacement === 'tray' ? ' is-active' : ''}`}
-                          onClick={() => setInitialPlacement('tray')}
+                          className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}`}
+                          onClick={() => setShowCropTools((v) => !v)}
+                          title={t('studio.cropTitle')}
                         >
-                          {t('studio.unsortedTray')}
+                          <Crop size={14} />
+                          <span>{t('studio.crop')}</span>
                         </button>
                         <button
                           type="button"
-                          className={`preset-chip${initialPlacement === 'board_perimeter' ? ' is-active' : ''}`}
-                          onClick={() => setInitialPlacement('board_perimeter')}
+                          className="btn-ghost-sm"
+                          onClick={() => fileInputRef.current?.click()}
                         >
-                          {t('studio.aroundBoard')}
+                          <Upload size={14} />
+                          <span>{t('common.change')}</span>
                         </button>
                       </div>
                     </div>
-                  )}
-                </div>
 
-                {/* 4. Progressive Disclosure: Edge/Corner Sorting & Table Mat */}
-                <div className="disclosure-block">
-                  <button
-                    type="button"
-                    id="btn-more-table-options"
-                    className="disclosure-trigger"
-                    aria-expanded={showMoreOptions}
-                    onClick={() => setShowMoreOptions((v) => !v)}
-                  >
-                    <span className="disclosure-title">{t('studio.moreOptions')}</span>
-                    <span className="disclosure-summary">
-                      {edgeSummaryLabel} · {matSummaryLabel}
-                      {showMoreOptions ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                    </span>
-                  </button>
-
-                  {showMoreOptions && (
-                    <div className="disclosure-content">
-                      <div className="config-group">
-                        <span className="config-label">
-                          <Frame size={14} /> {t('studio.edgesCorners')}
-                        </span>
-                        <div className="segmented-three">
-                          <button
-                            type="button"
-                            id="btn-edge-off"
-                            className={`seg-btn${edgeDetection === 'off' ? ' is-active' : ''}`}
-                            onClick={() => setEdgeDetection('off')}
-                          >
-                            <strong>{t('studio.edgesOff')}</strong>
-                            <span>{t('studio.edgesOffSub')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            id="btn-edge-edges"
-                            className={`seg-btn${edgeDetection === 'edges' ? ' is-active' : ''}`}
-                            onClick={() => setEdgeDetection('edges')}
-                          >
-                            <strong>{t('studio.edgesOnly')}</strong>
-                            <span>{t('studio.edgesOnlySub')}</span>
-                          </button>
-                          <button
-                            type="button"
-                            id="btn-edge-corners"
-                            className={`seg-btn${edgeDetection === 'corners_and_edges' ? ' is-active' : ''}`}
-                            onClick={() => setEdgeDetection('corners_and_edges')}
-                          >
-                            <strong>{t('studio.edgesAndCorners')}</strong>
-                            <span>{t('studio.edgesAndCornersSub')}</span>
-                          </button>
+                    {showCropTools && (
+                      <div className="crop-toolbar">
+                        <div className="crop-toolbar-label">
+                          <Crop size={14} />
+                          <span>
+                            {ingested.isExtremeAspect
+                              ? t('studio.cropExtremeHint')
+                              : t('studio.cropLabel')}
+                          </span>
                         </div>
-                      </div>
-
-                      <div className="config-group">
-                        <span className="config-label">
-                          <Layers size={14} /> {t('studio.tableMat')}
-                        </span>
-                        <div className="mat-choice-row">
-                          {(
-                            [
-                              { id: 'dark', label: t('studio.matDark') },
-                              { id: 'mid', label: t('studio.matMid') },
-                              { id: 'light', label: t('studio.matLight') },
-                            ] as const
-                          ).map((m) => (
+                        <div className="crop-preset-row">
+                          {(['original', '4:3', '3:2', '1:1', '16:9'] as CropPreset[]).map((preset) => (
                             <button
-                              key={m.id}
+                              key={preset}
                               type="button"
-                              className={`mat-choice-btn${matTheme === m.id ? ' is-active' : ''}`}
-                              onClick={() => setMatTheme(m.id)}
+                              className={`preset-chip${cropPreset === preset ? ' is-active' : ''}`}
+                              onClick={() => setCropPreset(preset)}
                             >
-                              <span className={`mat-dot mat-swatch-${m.id}`} />
-                              <span>{m.label}</span>
+                              {preset === 'original' ? t('studio.cropOriginal') : preset}
                             </button>
                           ))}
                         </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
-                <button
-                  type="button"
-                  id="btn-start-puzzle"
-                  className="btn-start-puzzle"
-                  disabled={!ingested || isBusy || Boolean(ingestingLabel)}
-                  onClick={() => void handleLaunch()}
-                >
-                  <Play size={18} />
-                  <span>
-                    {ingested
-                      ? t('studio.startPuzzleBtn', { count: gridInfo.actualCount })
-                      : t('studio.choosePhotoToStart')}
-                  </span>
-                </button>
-
-                  <button
-                    type="button"
-                    id="btn-send-mystery-snap"
-                    className="btn-send-snap-cta"
-                    disabled={!ingested || isBusy || Boolean(ingestingLabel)}
-                    onClick={() => void handlePrepareSendSnap()}
-                  >
-                    <Send size={16} />
-                    <span>{t('studio.sendMysterySnapBtn')}</span>
-                  </button>
-                </div>
+                {uploadError && (
+                  <div className="studio-alert is-error" role="alert">
+                    <AlertTriangle size={16} />
+                    <span>{uploadError}</span>
+                  </div>
+                )}
               </section>
+
+              {/* Right Column: Solo Puzzle Setup OR Inline Mystery Snap Composer */}
+              <section
+                className="studio-config-column"
+                aria-label={createMode === 'snap' ? t('sendSnap.dialogAria') : t('studio.setupAria')}
+              >
+                {createMode === 'solo' ? (
+                  <div className="config-panel">
+                    <div className="config-header">
+                      <Sliders size={17} />
+                      <h2>{t('studio.setupTitle')}</h2>
+                    </div>
+
+                    {/* 1. Piece Count (6 to 800) with exact aspect-matched grid readout */}
+                    <div className="config-group">
+                      <div className="config-label-row">
+                        <label htmlFor="slider-piece-count" className="config-label">
+                          {t('studio.pieceCount')}
+                        </label>
+                        <span id="grid-dimensions-readout" className="grid-readout mono-num">
+                          {t('studio.pieceCountReadout', {
+                            count: gridInfo.actualCount,
+                            cols: gridInfo.cols,
+                            rows: gridInfo.rows,
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="preset-row">
+                        {PIECE_PRESETS.map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            id={`btn-pieces-${n}`}
+                            className={`preset-chip mono-num${targetPieces === n ? ' is-active' : ''}`}
+                            onClick={() => setTargetPieces(n)}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+
+                      <input
+                        id="slider-piece-count"
+                        type="range"
+                        min={6}
+                        max={800}
+                        step={2}
+                        value={targetPieces}
+                        onChange={(e) => setTargetPieces(Number(e.target.value))}
+                        className="warm-slider"
+                        aria-label={t('studio.pieceSliderAria')}
+                      />
+
+                      {lowResWarning && (
+                        <div className="studio-alert is-warn" role="status">
+                          <AlertTriangle size={15} />
+                          <span>{lowResWarning}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Piece Orientation */}
+                    <div className="config-group">
+                      <span className="config-label">
+                        <RotateCw size={14} /> {t('studio.rotation')}
+                      </span>
+                      <div className="segmented-two">
+                        <button
+                          type="button"
+                          id="btn-rotation-off"
+                          className={`seg-btn${!rotationEnabled ? ' is-active' : ''}`}
+                          onClick={() => setRotationEnabled(false)}
+                        >
+                          <strong>{t('common.upright')}</strong>
+                          <span>{t('studio.rotationOffSub')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          id="btn-rotation-on"
+                          className={`seg-btn${rotationEnabled ? ' is-active' : ''}`}
+                          onClick={() => setRotationEnabled(true)}
+                        >
+                          <strong>{t('common.turns90')}</strong>
+                          <span>{t('studio.rotationOnSub')}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. Modular Sorting Mode */}
+                    <div className="config-group">
+                      <span className="config-label">
+                        <Sparkles size={14} /> {t('studio.trays')}
+                      </span>
+                      <div className="segmented-two">
+                        <button
+                          type="button"
+                          id="btn-sort-auto"
+                          className={`seg-btn${sortingMode === 'auto' ? ' is-active' : ''}`}
+                          onClick={() => setSortingMode('auto')}
+                        >
+                          <strong>{t('studio.autoSort')}</strong>
+                          <span>{t('studio.autoSortSub')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          id="btn-sort-manual"
+                          className={`seg-btn${sortingMode === 'manual' ? ' is-active' : ''}`}
+                          onClick={() => setSortingMode('manual')}
+                        >
+                          <strong>{t('studio.manual')}</strong>
+                          <span>{t('studio.manualSub')}</span>
+                        </button>
+                      </div>
+
+                      {sortingMode === 'manual' && (
+                        <div className="sub-option-row">
+                          <span className="sub-option-label">{t('studio.startPiecesIn')}</span>
+                          <div className="inline-pills">
+                            <button
+                              type="button"
+                              className={`preset-chip${initialPlacement === 'tray' ? ' is-active' : ''}`}
+                              onClick={() => setInitialPlacement('tray')}
+                            >
+                              {t('studio.unsortedTray')}
+                            </button>
+                            <button
+                              type="button"
+                              className={`preset-chip${initialPlacement === 'board_perimeter' ? ' is-active' : ''}`}
+                              onClick={() => setInitialPlacement('board_perimeter')}
+                            >
+                              {t('studio.aroundBoard')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4. Progressive Disclosure: Edge/Corner Sorting & Table Mat */}
+                    <div className="disclosure-block">
+                      <button
+                        type="button"
+                        id="btn-more-table-options"
+                        className="disclosure-trigger"
+                        aria-expanded={showMoreOptions}
+                        onClick={() => setShowMoreOptions((v) => !v)}
+                      >
+                        <span className="disclosure-title">{t('studio.moreOptions')}</span>
+                        <span className="disclosure-summary">
+                          {edgeSummaryLabel} · {matSummaryLabel}
+                          {showMoreOptions ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        </span>
+                      </button>
+
+                      {showMoreOptions && (
+                        <div className="disclosure-content">
+                          <div className="config-group">
+                            <span className="config-label">
+                              <Frame size={14} /> {t('studio.edgesCorners')}
+                            </span>
+                            <div className="segmented-three">
+                              <button
+                                type="button"
+                                id="btn-edge-off"
+                                className={`seg-btn${edgeDetection === 'off' ? ' is-active' : ''}`}
+                                onClick={() => setEdgeDetection('off')}
+                              >
+                                <strong>{t('studio.edgesOff')}</strong>
+                                <span>{t('studio.edgesOffSub')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                id="btn-edge-edges"
+                                className={`seg-btn${edgeDetection === 'edges' ? ' is-active' : ''}`}
+                                onClick={() => setEdgeDetection('edges')}
+                              >
+                                <strong>{t('studio.edgesOnly')}</strong>
+                                <span>{t('studio.edgesOnlySub')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                id="btn-edge-corners"
+                                className={`seg-btn${edgeDetection === 'corners_and_edges' ? ' is-active' : ''}`}
+                                onClick={() => setEdgeDetection('corners_and_edges')}
+                              >
+                                <strong>{t('studio.edgesAndCorners')}</strong>
+                                <span>{t('studio.edgesAndCornersSub')}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="config-group">
+                            <span className="config-label">
+                              <Layers size={14} /> {t('studio.tableMat')}
+                            </span>
+                            <div className="mat-choice-row">
+                              {(
+                                [
+                                  { id: 'dark', label: t('studio.matDark') },
+                                  { id: 'mid', label: t('studio.matMid') },
+                                  { id: 'light', label: t('studio.matLight') },
+                                ] as const
+                              ).map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  className={`mat-choice-btn${matTheme === m.id ? ' is-active' : ''}`}
+                                  onClick={() => setMatTheme(m.id)}
+                                >
+                                  <span className={`mat-dot mat-swatch-${m.id}`} />
+                                  <span>{m.label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      id="btn-start-puzzle"
+                      className="btn-start-puzzle"
+                      disabled={!ingested || isBusy || Boolean(ingestingLabel)}
+                      onClick={() => void handleLaunch()}
+                    >
+                      <Play size={18} />
+                      <span>
+                        {ingested
+                          ? t('studio.startPuzzleBtn', { count: gridInfo.actualCount })
+                          : t('studio.choosePhotoToStart')}
+                      </span>
+                    </button>
+                  </div>
+                ) : !user ? (
+                  <div id="snap-inline-guest-card" className="config-panel snap-guest-inline-card">
+                    <div className="config-header">
+                      <Send size={17} />
+                      <h2>{t('sendSnap.inlineHeaderTitle')}</h2>
+                    </div>
+                    <div className="snap-guest-inline-body">
+                      <div className="snap-guest-inline-icon" aria-hidden="true">
+                        <Sparkles size={24} />
+                      </div>
+                      <h3>{t('studio.snapGuestHeading')}</h3>
+                      <p>{t('studio.snapGuestCopy')}</p>
+                      <button
+                        type="button"
+                        id="btn-inline-snap-signin"
+                        className="btn-start-puzzle"
+                        disabled={authBusy}
+                        onClick={() => onOpenAuth('signup')}
+                      >
+                        <LogIn size={17} />
+                        <span>{t('studio.snapGuestBtn')}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : !profile ? (
+                  <div className="config-panel snap-guest-inline-card">
+                    <div className="config-header">
+                      <Send size={17} />
+                      <h2>{t('sendSnap.inlineHeaderTitle')}</h2>
+                    </div>
+                    <p className="snap-inline-loading">{t('common.loading')}</p>
+                  </div>
+                ) : (
+                  <SendSnapModal
+                    variant="inline"
+                    isOpen={!sendSnapOpen}
+                    user={user}
+                    senderProfile={profile}
+                    imageBlob={
+                      activeCropRect ? croppedSnapPhoto?.blob ?? null : ingested?.blob ?? null
+                    }
+                    imageWidth={
+                      activeCropRect
+                        ? croppedSnapPhoto?.width ?? effectiveDims.width
+                        : ingested?.width ?? 1200
+                    }
+                    imageHeight={
+                      activeCropRect
+                        ? croppedSnapPhoto?.height ?? effectiveDims.height
+                        : ingested?.height ?? 900
+                    }
+                    previewUrl={ingested?.previewUrl ?? null}
+                    friendships={friendships}
+                    onProfileUpdated={onProfileUpdated}
+                    onClose={() => {}}
+                    onOpenFriendsTab={() => onTabChange('friends')}
+                    onOpenInboxTab={() => onTabChange('inbox')}
+                  />
+                )}
+              </section>
+              </div>
             </div>
 
-            {/* Curated Sample Gallery below Puzzle Setup & CTAs so controls stay above the fold */}
-            <section
-              id="sample-gallery-section"
-              className="sample-gallery-block"
-              aria-label={t('studio.sampleGalleryAria')}
-            >
-              <div className="section-label-row">
-                <span className="section-eyebrow">{t('studio.sampleGalleryHeading')}</span>
-              </div>
-              <div className="sample-grid">
-                {CURATED_SAMPLES.map((sample) => {
-                  const sampleTitle = getSampleTitle(sample);
-                  const sampleSub = getSampleSubtitle(sample);
-                  return (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      id={`btn-sample-${sample.id}`}
-                      className={`sample-card${selectedSampleUrl === sample.url ? ' is-selected' : ''}`}
-                      onClick={() => {
-                        void handleSelectSample(sample);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                    >
-                      <img src={sample.url} alt={sampleTitle} className="sample-thumb" />
-                      <div className="sample-meta">
-                        <span className="sample-title">{sampleTitle}</span>
-                        <span className="sample-sub">{sampleSub}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            {/* Curated Sample Gallery (Solo Puzzle mode only) */}
+            {createMode === 'solo' && (
+              <section
+                id="sample-gallery-section"
+                className="sample-gallery-block"
+                aria-label={t('studio.sampleGalleryAria')}
+              >
+                <div className="section-label-row">
+                  <span className="section-eyebrow">{t('studio.sampleGalleryHeading')}</span>
+                </div>
+                <div className="sample-grid">
+                  {CURATED_SAMPLES.map((sample) => {
+                    const sampleTitle = getSampleTitle(sample);
+                    const sampleSub = getSampleSubtitle(sample);
+                    return (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        id={`btn-sample-${sample.id}`}
+                        className={`sample-card${selectedSampleUrl === sample.url ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          void handleSelectSample(sample);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                      >
+                        <img src={sample.url} alt={sampleTitle} className="sample-thumb" />
+                        <div className="sample-meta">
+                          <span className="sample-title">{sampleTitle}</span>
+                          <span className="sample-sub">{sampleSub}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         ) : activeTab === 'inbox' ? (
           <SocialInboxView
@@ -1105,7 +1209,10 @@ export function StudioView({
             sentSnaps={sentSnaps}
             solvedSnapsCount={solvedSnaps.length}
             onOpenSnap={onOpenSnap}
-            onGoToCreate={() => onTabChange('create')}
+            onGoToCreate={() => {
+              setCreateMode('snap');
+              onTabChange('create');
+            }}
             onGoToSolvedSnaps={() => {
               setPuzzlesFilter('snaps');
               onTabChange('puzzles');
@@ -1147,7 +1254,10 @@ export function StudioView({
                 <button
                   type="button"
                   className="btn-primary-warm hide-mobile-create-btn"
-                  onClick={() => onTabChange('create')}
+                  onClick={() => {
+                    setCreateMode('solo');
+                    onTabChange('create');
+                  }}
                 >
                   <ImagePlus size={16} />
                   <span>{t('library.createNew')}</span>
@@ -1333,7 +1443,10 @@ export function StudioView({
                       <button
                         type="button"
                         className="btn-primary-warm"
-                        onClick={() => onTabChange('create')}
+                        onClick={() => {
+                          setCreateMode('solo');
+                          onTabChange('create');
+                        }}
                       >
                         {t('library.startFirstBtn')}
                       </button>
@@ -1464,14 +1577,14 @@ export function StudioView({
         </button>
       </nav>
 
-      {/* Send Mystery Snap Modal (supports Studio photo OR direct Reply / Friend Snap flow) */}
+      {/* Send Mystery Snap Modal (direct Reply / Friend Snap flows) */}
       <SendSnapModal
         isOpen={sendSnapOpen}
         user={user}
         senderProfile={profile}
         imageBlob={sendSnapBlob}
-        imageWidth={sendSnapDims.width}
-        imageHeight={sendSnapDims.height}
+        imageWidth={1200}
+        imageHeight={900}
         previewUrl={sendSnapBlob ? ingested?.previewUrl ?? null : null}
         friendships={friendships}
         replyTarget={directFriendTarget}

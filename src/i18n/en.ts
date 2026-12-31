@@ -10,6 +10,7 @@ export const en = {
   'common.save': 'Save',
   'common.saved': 'Saved',
   'common.saving': 'Saving',
+  'common.loading': 'Loading…',
   'common.paused': 'Paused',
   'common.edit': 'Edit',
   'common.add': 'Add',
@@ -48,9 +49,19 @@ export const en = {
   'nav.back': 'Back',
 
   // Studio — Photo upload & crop
+  'studio.modeAria': 'Create mode',
+  'studio.modeSolo': 'Solo Puzzle',
+  'studio.modeSnap': 'Send a Snap',
   'studio.choosePhotoAria': 'Choose puzzle photo',
   'studio.dropHeading': 'Drop or snap a photo to start',
-  'studio.dropSub': 'Play solo or scramble it into a private Mystery Snap.',
+  'studio.dropSub': 'Upload any photo from your device or snap a quick picture.',
+  'studio.snapDropHeading': 'Drop or snap a photo to send',
+  'studio.snapDropSub': 'Scrambled into a blind puzzle — they only see it once solved.',
+  'studio.snapPhotoReady': 'Ready for blind Snap',
+  'studio.snapGuestHeading': 'Sign in to send a Snap',
+  'studio.snapGuestCopy':
+    'Sign in with Google to turn any photo into a blind puzzle and send it straight to friends or via a link.',
+  'studio.snapGuestBtn': 'Sign in with Google',
   'studio.choosePhoto': 'Choose Photo',
   'studio.takePhoto': 'Take Photo',
   'studio.trySampleLink': 'Or try a sample photo ↓',
@@ -228,6 +239,9 @@ export const en = {
   'sendSnap.titleReply': 'Send One Back to {name}',
   'sendSnap.titleToFriend': 'Send a Snap to {name}',
   'sendSnap.titleDefault': 'Send as Mystery Puzzle',
+  'sendSnap.inlineHeaderTitle': 'Snap Setup',
+  'sendSnap.choosePhotoToSendBtn': 'Choose a photo to send',
+  'sendSnap.sendAnotherBtn': 'Send Another',
   'sendSnap.deliveredToAria': 'Delivered to friends',
   'sendSnap.successFriendsBefore': 'Sent privately to',
   'sendSnap.successFriendsAfter':

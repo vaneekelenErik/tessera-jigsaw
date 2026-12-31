@@ -12,6 +12,7 @@ export const nl: Record<TranslationKey, string> = {
   'common.save': 'Opslaan',
   'common.saved': 'Opgeslagen',
   'common.saving': 'Opslaan…',
+  'common.loading': 'Laden…',
   'common.paused': 'Gepauzeerd',
   'common.edit': 'Bewerken',
   'common.add': 'Toevoegen',
@@ -50,9 +51,19 @@ export const nl: Record<TranslationKey, string> = {
   'nav.back': 'Terug',
 
   // Studio — Photo upload & crop
+  'studio.modeAria': 'Kies maakmodus',
+  'studio.modeSolo': 'Zelf puzzelen',
+  'studio.modeSnap': 'Stuur een Snap',
   'studio.choosePhotoAria': 'Kies een puzzelfoto',
   'studio.dropHeading': 'Sleep of maak een foto om te starten',
-  'studio.dropSub': 'Speel zelf of maak er een geheime Mystery Snap van.',
+  'studio.dropSub': 'Upload een foto van je apparaat of maak direct een foto.',
+  'studio.snapDropHeading': 'Sleep of maak een foto om te sturen',
+  'studio.snapDropSub': 'Wordt een blinde puzzel — pas zichtbaar als de ander hem oplost.',
+  'studio.snapPhotoReady': 'Klaar als blinde Snap',
+  'studio.snapGuestHeading': 'Log in om een Snap te sturen',
+  'studio.snapGuestCopy':
+    'Log in met Google om een foto als blinde fotopuzzel rechtstreeks naar vrienden of via een link te sturen.',
+  'studio.snapGuestBtn': 'Inloggen met Google',
   'studio.choosePhoto': 'Kies foto',
   'studio.takePhoto': 'Maak foto',
   'studio.trySampleLink': 'Of probeer een voorbeeldfoto ↓',
@@ -230,6 +241,9 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.titleReply': 'Stuur er een terug naar {name}',
   'sendSnap.titleToFriend': 'Stuur een Snap naar {name}',
   'sendSnap.titleDefault': 'Stuur als Mystery-puzzel',
+  'sendSnap.inlineHeaderTitle': 'Snap-instellingen',
+  'sendSnap.choosePhotoToSendBtn': 'Kies eerst een foto',
+  'sendSnap.sendAnotherBtn': 'Nog een sturen',
   'sendSnap.deliveredToAria': 'Afgeleverd bij vrienden',
   'sendSnap.successFriendsBefore': 'Privé verstuurd naar',
   'sendSnap.successFriendsAfter':

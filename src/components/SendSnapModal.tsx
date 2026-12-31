@@ -43,6 +43,7 @@ import type {
 
 interface SendSnapModalProps {
   isOpen: boolean;
+  variant?: 'modal' | 'inline';
   user?: User | null;
   senderProfile: PublicUserProfile | null;
   imageBlob: Blob | null;
@@ -86,6 +87,7 @@ function pickClosestSnapPreset(count?: number): number {
 
 export function SendSnapModal({
   isOpen,
+  variant = 'modal',
   user,
   senderProfile,
   imageBlob,
@@ -104,6 +106,7 @@ export function SendSnapModal({
   onOpenInboxTab,
   onSnapCreated,
 }: SendSnapModalProps) {
+  const isInline = variant === 'inline';
   const { locale, t, localizeError } = useI18n();
   const acceptedFriends = useMemo(() => {
     if (!senderProfile) return [];
@@ -245,6 +248,17 @@ export function SendSnapModal({
     promise.catch(() => {});
     preFetchedTokenRef.current = { uid: senderProfile.uid, promise };
   }, [isOpen, senderProfile]);
+
+  const prevInlineBlobRef = useRef<Blob | null>(imageBlob);
+  useEffect(() => {
+    if (!isInline) return;
+    if (prevInlineBlobRef.current !== imageBlob) {
+      prevInlineBlobRef.current = imageBlob;
+      setCreatedResult(null);
+      setError(null);
+      setCopied(false);
+    }
+  }, [isInline, imageBlob]);
 
   const gridInfo = useMemo(
     () => computeAspectGrid(effectiveWidth || 1200, effectiveHeight || 900, targetPieces),
@@ -419,39 +433,58 @@ export function SendSnapModal({
     }
   };
 
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('sendSnap.dialogAria')}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !sending && !handleClaimBusy) onClose();
-      }}
-    >
-      <div className="send-snap-modal">
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="sr-only"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-          onChange={(e) => {
-            void handleLocalFilePicked(e.target.files?.[0]);
-            e.target.value = '';
-          }}
-        />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          className="sr-only"
-          accept="image/*"
-          capture="environment"
-          onChange={(e) => {
-            void handleLocalFilePicked(e.target.files?.[0]);
-            e.target.value = '';
-          }}
-        />
+  const handleSendAnother = () => {
+    setCreatedResult(null);
+    setTeaserHint('');
+    setSecretCaption('');
+    setPasscode('');
+    setPasscodeHint('');
+    setError(null);
+    setCopied(false);
+  };
 
+  const panelContent = (
+    <>
+      {!isInline && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="sr-only"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+            onChange={(e) => {
+              void handleLocalFilePicked(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            className="sr-only"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              void handleLocalFilePicked(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </>
+      )}
+
+      {isInline ? (
+        <div className="config-header">
+          {needsOneTimeHandle ? <AtSign size={17} /> : <Send size={17} />}
+          <h2>
+            {createdResult
+              ? createdResult.snap.visibility === 'friends_only'
+                ? t('sendSnap.titleSentDirect')
+                : t('sendSnap.titleReady')
+              : needsOneTimeHandle
+                ? t('sendSnap.titleHandle')
+                : t('sendSnap.inlineHeaderTitle')}
+          </h2>
+        </div>
+      ) : (
         <div className="send-snap-header">
           <div className="send-snap-title-wrap">
             <span className="send-snap-badge">
@@ -494,85 +527,97 @@ export function SendSnapModal({
             <X size={18} />
           </button>
         </div>
+      )}
 
-        {createdResult ? (
-          <div className="send-snap-success">
-            <div className="send-snap-success-icon">
-              {createdResult.snap.visibility === 'friends_only' ? (
-                <Send size={24} />
-              ) : (
-                <ShieldCheck size={28} />
-              )}
+      {createdResult ? (
+        <div className="send-snap-success">
+          <div className="send-snap-success-icon">
+            {createdResult.snap.visibility === 'friends_only' ? (
+              <Send size={24} />
+            ) : (
+              <ShieldCheck size={28} />
+            )}
+          </div>
+
+          {createdResult.snap.visibility === 'friends_only' ? (
+            <>
+              <div
+                className="snap-delivered-recipients"
+                aria-label={t('sendSnap.deliveredToAria')}
+              >
+                {createdResult.snap.recipientNames.map((name, i) => (
+                  <span key={`${name}-${i}`} className="snap-delivered-chip">
+                    <Check size={12} />
+                    <span>{name}</span>
+                  </span>
+                ))}
+              </div>
+              <p className="send-snap-success-copy">{t('sendSnap.successFriendsDirect')}</p>
+            </>
+          ) : createdResult.snap.visibility === 'invite_link' ? (
+            <p className="send-snap-success-copy">
+              {t('sendSnap.successInvite', { count: createdResult.snap.pieceCount })}
+            </p>
+          ) : createdResult.snap.visibility === 'passcode_link' ? (
+            <>
+              <p className="send-snap-success-copy">{t('sendSnap.successPasscode')}</p>
+              <div className="snap-passcode-summary">
+                <span>{t('sendSnap.secretPasscodeLabel')}</span>
+                <strong className="mono-num">{createdResult.usedPasscode}</strong>
+              </div>
+            </>
+          ) : (
+            <p className="send-snap-success-copy">
+              {t('sendSnap.successPublic', { count: createdResult.snap.pieceCount })}
+            </p>
+          )}
+
+          {createdResult.snap.visibility !== 'friends_only' && (
+            <div className="snap-share-url-box">
+              <input
+                type="text"
+                readOnly
+                value={createdResult.shareUrl}
+                className="snap-share-url-input mono-num"
+                aria-label={t('sendSnap.shareUrlAria')}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button
+                type="button"
+                id="btn-copy-snap-url"
+                className="btn-secondary-soft"
+                onClick={() => void handleCopyLink()}
+              >
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                <span>{copied ? t('common.copied') : t('common.copy')}</span>
+              </button>
             </div>
+          )}
 
+          <div className="send-snap-footer">
             {createdResult.snap.visibility === 'friends_only' ? (
               <>
-                <div
-                  className="snap-delivered-recipients"
-                  aria-label={t('sendSnap.deliveredToAria')}
-                >
-                  {createdResult.snap.recipientNames.map((name, i) => (
-                    <span key={`${name}-${i}`} className="snap-delivered-chip">
-                      <Check size={12} />
-                      <span>{name}</span>
-                    </span>
-                  ))}
-                </div>
-                <p className="send-snap-success-copy">{t('sendSnap.successFriendsDirect')}</p>
-              </>
-            ) : createdResult.snap.visibility === 'invite_link' ? (
-              <p className="send-snap-success-copy">
-                {t('sendSnap.successInvite', { count: createdResult.snap.pieceCount })}
-              </p>
-            ) : createdResult.snap.visibility === 'passcode_link' ? (
-              <>
-                <p className="send-snap-success-copy">{t('sendSnap.successPasscode')}</p>
-                <div className="snap-passcode-summary">
-                  <span>{t('sendSnap.secretPasscodeLabel')}</span>
-                  <strong className="mono-num">{createdResult.usedPasscode}</strong>
-                </div>
-              </>
-            ) : (
-              <p className="send-snap-success-copy">
-                {t('sendSnap.successPublic', { count: createdResult.snap.pieceCount })}
-              </p>
-            )}
-
-            {createdResult.snap.visibility !== 'friends_only' && (
-              <div className="snap-share-url-box">
-                <input
-                  type="text"
-                  readOnly
-                  value={createdResult.shareUrl}
-                  className="snap-share-url-input mono-num"
-                  aria-label={t('sendSnap.shareUrlAria')}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  id="btn-copy-snap-url"
-                  className="btn-secondary-soft"
-                  onClick={() => void handleCopyLink()}
-                >
-                  {copied ? <Check size={15} /> : <Copy size={15} />}
-                  <span>{copied ? t('common.copied') : t('common.copy')}</span>
-                </button>
-              </div>
-            )}
-
-            <div className="send-snap-footer">
-              {createdResult.snap.visibility === 'friends_only' ? (
-                <>
-                  {onOpenInboxTab && (
-                    <button
-                      type="button"
-                      id="btn-direct-snap-inbox"
-                      className="btn-secondary-soft"
-                      onClick={onOpenInboxTab}
-                    >
-                      {t('sendSnap.viewInboxBtn')}
-                    </button>
-                  )}
+                {onOpenInboxTab && (
+                  <button
+                    type="button"
+                    id="btn-direct-snap-inbox"
+                    className="btn-secondary-soft"
+                    onClick={onOpenInboxTab}
+                  >
+                    {t('sendSnap.viewInboxBtn')}
+                  </button>
+                )}
+                {isInline ? (
+                  <button
+                    type="button"
+                    id="btn-inline-send-another"
+                    className="btn-primary-warm"
+                    onClick={handleSendAnother}
+                  >
+                    <Send size={15} />
+                    <span>{t('sendSnap.sendAnotherBtn')}</span>
+                  </button>
+                ) : (
                   <button
                     type="button"
                     id="btn-direct-snap-done"
@@ -582,30 +627,42 @@ export function SendSnapModal({
                     <Check size={15} />
                     <span>{t('common.done')}</span>
                   </button>
-                </>
-              ) : (
-                <>
+                )}
+              </>
+            ) : (
+              <>
+                {isInline ? (
+                  <button
+                    type="button"
+                    id="btn-inline-send-another"
+                    className="btn-secondary-soft"
+                    onClick={handleSendAnother}
+                  >
+                    {t('sendSnap.sendAnotherBtn')}
+                  </button>
+                ) : (
                   <button type="button" className="btn-secondary-soft" onClick={onClose}>
                     {t('common.done')}
                   </button>
-                  <button
-                    type="button"
-                    id="btn-native-share-snap"
-                    className="btn-primary-warm"
-                    onClick={() => void handleNativeShare()}
-                  >
-                    <Share2 size={15} />
-                    <span>
-                      {createdResult.snap.visibility === 'invite_link'
-                        ? t('sendSnap.shareSnapInviteBtn')
-                        : t('sendSnap.shareLinkBtn')}
-                    </span>
-                  </button>
-                </>
-              )}
-            </div>
+                )}
+                <button
+                  type="button"
+                  id="btn-native-share-snap"
+                  className="btn-primary-warm"
+                  onClick={() => void handleNativeShare()}
+                >
+                  <Share2 size={15} />
+                  <span>
+                    {createdResult.snap.visibility === 'invite_link'
+                      ? t('sendSnap.shareSnapInviteBtn')
+                      : t('sendSnap.shareLinkBtn')}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
-        ) : needsOneTimeHandle ? (
+        </div>
+      ) : needsOneTimeHandle ? (
           <form
             id="form-snap-onetime-handle"
             className="send-snap-body"
@@ -661,8 +718,8 @@ export function SendSnapModal({
           </form>
         ) : (
           <div className="send-snap-body">
-            {/* Photo Step: Either pick/take a photo right here (Reply/Direct Snap) or show preview */}
-            {!effectiveBlob ? (
+            {/* Photo Step (modal only): inline mode uses the shared Studio photo dropzone/preview */}
+            {!isInline && (!effectiveBlob ? (
               <div id="reply-photo-picker" className="reply-photo-picker">
                 <div className="reply-photo-picker-copy">
                   <strong>
@@ -725,7 +782,7 @@ export function SendSnapModal({
                   {t('common.change')}
                 </button>
               </div>
-            )}
+            ))}
 
             {/* 1. Privacy & Access Control Selector — Private vs Shareable Links */}
             <div className="snap-field-group">
@@ -1035,19 +1092,21 @@ export function SendSnapModal({
               </div>
             )}
 
-            <div className="send-snap-footer">
-              <button
-                type="button"
-                className="btn-secondary-soft"
-                onClick={onClose}
-                disabled={sending}
-              >
-                {t('common.cancel')}
-              </button>
+            <div className={`send-snap-footer${isInline ? ' is-inline' : ''}`}>
+              {!isInline && (
+                <button
+                  type="button"
+                  className="btn-secondary-soft"
+                  onClick={onClose}
+                  disabled={sending}
+                >
+                  {t('common.cancel')}
+                </button>
+              )}
               <button
                 type="button"
                 id="btn-confirm-send-snap"
-                className="btn-primary-warm"
+                className={isInline ? 'btn-start-puzzle' : 'btn-primary-warm'}
                 onClick={() => void handleSend()}
                 disabled={
                   sending ||
@@ -1057,13 +1116,16 @@ export function SendSnapModal({
                   (visibility === 'invite_link' && !senderProfile.handle)
                 }
               >
-                <Send size={15} />
+                <Send size={isInline ? 17 : 15} />
                 <span>
                   {(() => {
                     if (sending) {
                       if (visibility === 'passcode_link') return t('sendSnap.encryptingSending');
                       if (visibility === 'friends_only') return t('sendSnap.sendingDirect');
                       return t('sendSnap.creatingSnap');
+                    }
+                    if (!effectiveBlob && isInline) {
+                      return t('sendSnap.choosePhotoToSendBtn');
                     }
                     if (visibility === 'friends_only') {
                       if (selectedFriendUids.length === 0) {
@@ -1093,7 +1155,24 @@ export function SendSnapModal({
             </div>
           </div>
         )}
-      </div>
+    </>
+  );
+
+  if (isInline) {
+    return <div className="config-panel send-snap-inline-panel">{panelContent}</div>;
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('sendSnap.dialogAria')}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !sending && !handleClaimBusy) onClose();
+      }}
+    >
+      <div className="send-snap-modal">{panelContent}</div>
     </div>
   );
 }
