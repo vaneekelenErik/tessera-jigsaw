@@ -39,15 +39,28 @@
   --radius-card: 16px;
   --radius-lg: 20px;
 
-  /* 4px Spatial & Control Rhythm */
-  --space-1: 4px;
-  --space-2: 8px;
+  /* 3-Tier Proximity Spacing System
+     - Tight (4–8px): elements that belong / semi-belong together
+     - Group (16–24–32px): distinct groups & between cards
+     - Standalone (48–64–96px): standalone sections & empty/guest views */
+  --space-tight-xs: 4px;
+  --space-tight: 8px;
+  --space-group-sm: 16px;
+  --space-group-md: 24px;
+  --space-group-lg: 32px;
+  --space-standalone-sm: 48px;
+  --space-standalone-md: 64px;
+  --space-standalone-lg: 96px;
+
+  /* Legacy aliases mapped cleanly onto the 3-tier scale */
+  --space-1: var(--space-tight-xs);
+  --space-2: var(--space-tight);
   --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --gutter-mobile: 16px;
-  --gutter-desktop: 24px;
+  --space-4: var(--space-group-sm);
+  --space-5: var(--space-group-md);
+  --space-6: var(--space-group-md);
+  --gutter-mobile: var(--space-group-sm);
+  --gutter-desktop: var(--space-group-md);
   --ctrl-sm: 34px;
   --ctrl-md: 42px;
   --ctrl-lg: 44px;
@@ -7212,7 +7225,10 @@ button,
 }
 
 /* ============================================================================
-   Whole-App Design System & 4px Spacing Consistency Pass
+   Whole-App 3-Tier Proximity Spacing System
+   - 4–8px: content that belongs / semi-belong together
+   - 16–24–32px: content that somewhat belongs together & between cards
+   - 48–64–96px: standalone content & major section breaks
    ============================================================================ */
 .friends-add-bar {
   width: 100%;
@@ -7224,10 +7240,67 @@ button,
   flex-shrink: 0;
 }
 
-.social-card {
+/* --- Desktop & Global Spatial Rhythm --- */
+.studio-header {
+  padding: var(--space-group-sm) var(--gutter-desktop);
+  gap: var(--space-group-sm);
+}
+
+.studio-main {
+  padding: var(--space-group-md) var(--gutter-desktop) var(--space-standalone-md);
+}
+
+/* Create Workspace & Standalone Sample Gallery */
+.studio-create-stack {
+  gap: var(--space-standalone-md);
+}
+
+.studio-create-layout {
+  gap: var(--space-group-lg);
+}
+
+.sample-gallery-block {
+  margin-top: 0;
+}
+
+.section-label-row {
+  margin-bottom: var(--space-group-sm);
+}
+
+.sample-grid {
+  gap: var(--space-group-sm);
+}
+
+.config-panel {
   border-radius: var(--radius-card);
-  padding: var(--space-4);
-  gap: var(--space-3);
+  padding: var(--space-group-md);
+  gap: var(--space-group-md);
+}
+
+.config-group {
+  gap: var(--space-tight);
+}
+
+.preset-row,
+.segmented-two,
+.segmented-three,
+.mat-choice-row,
+.upload-cta-row {
+  gap: var(--space-tight);
+}
+
+/* Puzzles Archive */
+.library-header {
+  margin-bottom: var(--space-group-md);
+}
+
+.puzzles-filter-bar {
+  gap: var(--space-tight);
+  margin-bottom: var(--space-group-md);
+}
+
+.library-grid {
+  gap: var(--space-group-md);
 }
 
 .library-card,
@@ -7235,9 +7308,172 @@ button,
   border-radius: var(--radius-card);
 }
 
+.library-card-body {
+  padding: var(--space-group-sm);
+  gap: var(--space-tight);
+}
+
+.library-card-actions {
+  gap: var(--space-tight);
+  margin-top: var(--space-tight);
+}
+
+/* Inbox Feed */
+.inbox-feed-shell {
+  gap: var(--space-group-md);
+}
+
+.snap-list {
+  gap: var(--space-group-sm);
+}
+
+.inbox-feed-shell .snap-inbox-item,
+.inbox-feed-shell .snap-sent-item {
+  padding: var(--space-group-sm);
+  gap: var(--space-group-sm);
+}
+
+.snap-inbox-body,
+.snap-sent-body {
+  gap: var(--space-tight-xs);
+}
+
+.snap-sent-top,
+.snap-sent-actions {
+  gap: var(--space-tight);
+}
+
+/* Friends & Friend Detail */
+.friends-layout {
+  gap: var(--space-group-lg);
+}
+
+.friends-list-pane {
+  gap: var(--space-group-sm);
+}
+
+/* Distinct section shift from top identity/add tools -> browsing Friends/Requests */
+.friends-list-pane .section-segmented-switch {
+  margin-top: var(--space-tight);
+}
+
+.friends-identity-strip {
+  padding: var(--space-group-sm);
+  gap: var(--space-tight);
+}
+
+.friends-identity-row {
+  gap: var(--space-tight);
+}
+
+.friends-identity-actions {
+  gap: var(--space-tight);
+}
+
+.friends-rows-card {
+  gap: var(--space-group-sm);
+}
+
+.friend-list-row {
+  padding: var(--space-group-sm);
+  gap: var(--space-group-sm);
+}
+
+.friend-row-info {
+  gap: var(--space-tight-xs);
+}
+
+.friend-row-actions {
+  gap: var(--space-tight);
+}
+
+.friends-detail-card {
+  padding: var(--space-group-md);
+  gap: var(--space-group-md);
+}
+
+.friends-detail-hero {
+  gap: var(--space-group-sm);
+  padding-bottom: var(--space-group-md);
+}
+
+.friends-detail-hero-top,
+.friends-detail-identity {
+  gap: var(--space-group-sm);
+}
+
+.friends-detail-stats {
+  gap: var(--space-tight);
+}
+
+.friend-stat-pill {
+  gap: 6px;
+}
+
+.friends-detail-history {
+  gap: var(--space-tight);
+}
+
+.friends-history-list {
+  gap: var(--space-tight);
+}
+
+.friend-history-row {
+  padding: var(--space-group-sm);
+  gap: var(--space-group-sm);
+}
+
+.friend-history-body {
+  gap: var(--space-tight-xs);
+}
+
+/* Standalone Guest & Empty States (48–64px breathing room) */
+.social-guest-card,
+.library-empty {
+  margin: var(--space-standalone-sm) auto;
+  padding: var(--space-group-lg) var(--space-group-md);
+  border-radius: var(--radius-card);
+  gap: var(--space-group-sm);
+}
+
+.social-empty-box.is-spacious {
+  margin-top: var(--space-group-sm);
+  padding: var(--space-group-lg) var(--space-group-md);
+  border-radius: var(--radius-card);
+  gap: var(--space-tight);
+}
+
+.social-card {
+  border-radius: var(--radius-card);
+  padding: var(--space-group-sm);
+  gap: var(--space-group-sm);
+}
+
+/* Modals (SendSnapModal, AuthScreen, CompletionModal, Envelope) */
+.send-snap-modal {
+  padding: var(--space-group-md);
+  gap: var(--space-group-sm);
+}
+
+.send-snap-body {
+  gap: var(--space-group-sm);
+}
+
+.snap-vis-groups {
+  gap: var(--space-group-sm);
+}
+
+.snap-vis-group {
+  gap: var(--space-tight-xs);
+}
+
+.snap-visibility-grid {
+  gap: var(--space-tight);
+}
+
 .snap-text-input {
   min-height: 40px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-tight) 12px;
   border-radius: var(--radius-ctrl);
 }
 
@@ -7247,10 +7483,32 @@ button,
   border-radius: var(--radius-sm);
 }
 
+/* --- Mobile (< 768px & <= 680px) --- */
+@media (max-width: 767px) {
+  .studio-header {
+    padding: max(var(--space-tight), env(safe-area-inset-top))
+      max(var(--gutter-mobile), env(safe-area-inset-right))
+      var(--space-tight)
+      max(var(--gutter-mobile), env(safe-area-inset-left));
+    min-height: 56px;
+    gap: var(--space-tight);
+  }
+
+  .studio-main {
+    padding: var(--space-group-sm) max(var(--gutter-mobile), env(safe-area-inset-right))
+      calc(var(--space-standalone-lg) + env(safe-area-inset-bottom))
+      max(var(--gutter-mobile), env(safe-area-inset-left));
+  }
+}
+
 @media (max-width: 680px) {
-  .studio-create-layout,
   .studio-create-stack {
-    gap: var(--space-4);
+    gap: var(--space-standalone-sm);
+  }
+
+  .studio-create-layout,
+  .library-grid {
+    gap: var(--space-group-sm);
   }
 
   .upload-dropzone,
@@ -7261,29 +7519,32 @@ button,
   }
 
   .config-panel {
-    padding: var(--space-4);
-    gap: var(--space-4);
+    padding: var(--space-group-sm);
+    gap: var(--space-group-sm);
   }
 
+  .social-guest-card,
   .library-empty {
-    padding: var(--space-6) var(--space-5);
-    gap: var(--space-3);
+    margin: var(--space-standalone-sm) auto var(--space-group-md);
+    padding: var(--space-group-lg) var(--space-group-md);
+    gap: var(--space-group-sm);
   }
 
   .send-snap-modal {
-    padding: var(--space-5) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
-    gap: var(--space-4);
+    padding: var(--space-group-md) var(--space-group-sm)
+      calc(var(--space-group-md) + env(safe-area-inset-bottom));
+    gap: var(--space-group-sm);
   }
 
   .auth-screen-card {
-    padding: var(--space-5) var(--space-4);
+    padding: var(--space-group-md) var(--space-group-sm);
     border-radius: var(--radius-lg);
-    gap: var(--space-3);
+    gap: var(--space-group-sm);
   }
 
   .completion-card {
-    padding: var(--space-5) var(--space-4) var(--space-4);
-    gap: var(--space-3);
+    padding: var(--space-group-md) var(--space-group-sm) var(--space-group-sm);
+    gap: var(--space-group-sm);
   }
 
   .section-segmented-switch {
@@ -7298,23 +7559,29 @@ button,
   }
 
   .friends-detail-card {
-    padding: var(--space-4);
+    padding: var(--space-group-sm);
+    gap: var(--space-group-md);
   }
 
   .puzzles-filter-bar {
-    gap: 6px;
-    margin-bottom: var(--space-3);
+    gap: var(--space-tight);
+    margin-bottom: var(--space-group-sm);
   }
 
   .puzzles-filter-chip {
-    padding: 0 11px;
+    padding: 0 12px;
     font-size: 0.79rem;
   }
 
-  .snap-inbox-item,
-  .snap-sent-item {
-    padding: var(--space-3) 14px;
-    gap: var(--space-3);
+  .inbox-feed-shell {
+    gap: var(--space-group-sm);
+  }
+
+  .inbox-feed-shell .snap-inbox-item,
+  .inbox-feed-shell .snap-sent-item {
+    padding: var(--space-group-sm);
+    gap: var(--space-group-sm);
   }
 }
+
 
