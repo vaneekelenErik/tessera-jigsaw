@@ -3,15 +3,18 @@ import type { User } from 'firebase/auth';
 import {
   Award,
   Clock,
+  Columns2,
   Eye,
   Grid3x3,
   Plus,
   RotateCcw,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
+import type { ActiveWasgijContext, AiPuzzleMeta } from '../types/puzzle';
 import {
   SNAP_REACTION_EMOJIS,
   type ActiveMysterySnapContext,
@@ -26,6 +29,9 @@ interface CompletionModalProps {
   cols: number;
   rotationEnabled: boolean;
   mysteryContext?: ActiveMysterySnapContext;
+  wasgijContext?: ActiveWasgijContext;
+  solutionImageUrl?: string;
+  aiMeta?: AiPuzzleMeta;
   user?: User | null;
   myReaction?: string;
   reactionStatus?: 'idle' | 'saving' | 'saved' | 'error';
@@ -55,6 +61,9 @@ export function CompletionModal({
   cols,
   rotationEnabled,
   mysteryContext,
+  wasgijContext,
+  solutionImageUrl,
+  aiMeta,
   user,
   myReaction,
   reactionStatus = 'idle',
@@ -66,6 +75,8 @@ export function CompletionModal({
 }: CompletionModalProps) {
   const { t } = useI18n();
   const [admiring, setAdmiring] = useState(false);
+  const [compareMode, setCompareMode] = useState<'slider' | 'side'>('slider');
+  const [sliderPct, setSliderPct] = useState(50);
 
   if (admiring) {
     return (
@@ -83,16 +94,23 @@ export function CompletionModal({
   }
 
   const isMystery = Boolean(mysteryContext);
+  const isWasgij = Boolean(wasgijContext && solutionImageUrl);
   const snap = mysteryContext?.snap;
   const unlockedCaption = mysteryContext?.unlockedCaption?.trim() || '';
   const attempts = mysteryContext?.attempts ?? [];
 
   return (
     <div id="completion-reveal-card" className="completion-overlay" role="dialog" aria-label={t('completion.dialogAria')}>
-      <div className={`completion-card${isMystery ? ' is-mystery-reveal' : ''}`}>
+      <div className={`completion-card${isMystery ? ' is-mystery-reveal' : ''}${isWasgij ? ' is-wasgij-reveal' : ''}`}>
         <div className="completion-badge">
-          {isMystery ? <Sparkles size={18} /> : <Award size={20} />}
-          <span>{isMystery ? t('completion.mysteryBadge') : t('completion.puzzleBadge')}</span>
+          {isMystery || isWasgij ? <Sparkles size={18} /> : <Award size={20} />}
+          <span>
+            {isMystery
+              ? t('completion.mysteryBadge')
+              : isWasgij
+                ? t('completion.wasgijBadge')
+                : t('completion.puzzleBadge')}
+          </span>
         </div>
 
         <h2 className="completion-title">
@@ -103,10 +121,95 @@ export function CompletionModal({
           <blockquote className="mystery-reveal-caption">
             “{unlockedCaption}”
           </blockquote>
+        ) : isWasgij && wasgijContext ? (
+          <p className="completion-subtitle">“{wasgijContext.boxTagline}”</p>
         ) : (
           <p className="completion-subtitle">
             {t('completion.allConnected', { count: totalPieces })}
           </p>
+        )}
+
+        {/* Wasgij Clue vs. Solution Interactive Reveal */}
+        {isWasgij && wasgijContext && solutionImageUrl && (
+          <div id="wasgij-reveal-compare" className="wasgij-compare-block">
+            <div className="wasgij-compare-bar">
+              <div className="wasgij-compare-toggle" role="tablist">
+                <button
+                  type="button"
+                  id="btn-compare-slider"
+                  role="tab"
+                  aria-selected={compareMode === 'slider'}
+                  className={`wasgij-compare-tab${compareMode === 'slider' ? ' is-active' : ''}`}
+                  onClick={() => setCompareMode('slider')}
+                >
+                  <SlidersHorizontal size={12} />
+                  <span>{t('completion.compareSlider')}</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-compare-side"
+                  role="tab"
+                  aria-selected={compareMode === 'side'}
+                  className={`wasgij-compare-tab${compareMode === 'side' ? ' is-active' : ''}`}
+                  onClick={() => setCompareMode('side')}
+                >
+                  <Columns2 size={12} />
+                  <span>{t('completion.compareSideBySide')}</span>
+                </button>
+              </div>
+            </div>
+
+            {compareMode === 'slider' ? (
+              <div className="wasgij-compare-stage">
+                <img
+                  src={solutionImageUrl}
+                  alt={t('completion.solutionLabel')}
+                  className="wasgij-compare-base"
+                  draggable={false}
+                />
+                <div
+                  className="wasgij-compare-clue-layer"
+                  style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}
+                >
+                  <img
+                    src={wasgijContext.clueImageUrl}
+                    alt={t('completion.boxClueLabel')}
+                    draggable={false}
+                  />
+                </div>
+                <div
+                  className="wasgij-compare-divider"
+                  style={{ left: `${sliderPct}%` }}
+                  aria-hidden="true"
+                >
+                  <span className="wasgij-compare-knob">↔</span>
+                </div>
+                <span className="wasgij-compare-tag is-left">{t('completion.boxClueLabel')}</span>
+                <span className="wasgij-compare-tag is-right">{t('completion.solutionLabel')}</span>
+                <input
+                  id="wasgij-compare-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={sliderPct}
+                  onChange={(e) => setSliderPct(Number(e.target.value))}
+                  className="wasgij-compare-range"
+                  aria-label={t('completion.compareSliderAria')}
+                />
+              </div>
+            ) : (
+              <div className="wasgij-compare-side-grid">
+                <figure className="wasgij-compare-figure">
+                  <img src={wasgijContext.clueImageUrl} alt={t('completion.boxClueLabel')} />
+                  <figcaption>{t('completion.boxClueLabel')}</figcaption>
+                </figure>
+                <figure className="wasgij-compare-figure">
+                  <img src={solutionImageUrl} alt={t('completion.solutionLabel')} />
+                  <figcaption>{t('completion.solutionLabel')}</figcaption>
+                </figure>
+              </div>
+            )}
+          </div>
         )}
 
         <div className="completion-stats">
@@ -123,6 +226,10 @@ export function CompletionModal({
             </span>
           </div>
         </div>
+
+        {aiMeta?.synthIdPresent && (
+          <p className="completion-synthid-note">{t('completion.synthIdNote')}</p>
+        )}
 
         {/* Mystery Snap Emoji Reaction Bar */}
         {isMystery && (

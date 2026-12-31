@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import type {
+  ActiveWasgijContext,
+  AiPuzzleMeta,
   BakedPuzzleAtlasResult,
   MatTheme,
   PieceColorFeature,
@@ -61,6 +63,10 @@ interface PuzzleWorkspaceProps {
   savedCount: number;
   isSavedToCloud: boolean;
   mysteryContext?: ActiveMysterySnapContext;
+  wasgijContext?: ActiveWasgijContext;
+  aiMeta?: AiPuzzleMeta;
+  onWasgijHintUnlock?: (count: 0 | 1 | 2 | 3) => void;
+  onWasgijComplete?: () => void;
   myMysteryReaction?: string;
   myMysteryReactionStatus?: 'idle' | 'saving' | 'saved' | 'error';
   onMysteryComplete?: (elapsedSeconds: number) => void;
@@ -86,6 +92,10 @@ export function PuzzleWorkspace({
   savedCount,
   isSavedToCloud,
   mysteryContext,
+  wasgijContext,
+  aiMeta,
+  onWasgijHintUnlock,
+  onWasgijComplete,
   myMysteryReaction,
   myMysteryReactionStatus,
   onMysteryComplete,
@@ -142,6 +152,10 @@ export function PuzzleWorkspace({
   onMysteryCompleteRef.current = onMysteryComplete;
   const mysteryCompletedReportedRef = useRef(initialState.completed);
 
+  const onWasgijCompleteRef = useRef(onWasgijComplete);
+  onWasgijCompleteRef.current = onWasgijComplete;
+  const wasgijCompletedReportedRef = useRef(initialState.completed);
+
   const saverRef = useRef(createDebouncedCloudStateSaver(700, setSyncStatus));
   const toastTimerRef = useRef<number | null>(null);
   const blurHintTimerRef = useRef<number | null>(null);
@@ -154,6 +168,14 @@ export function PuzzleWorkspace({
       onMysteryCompleteRef.current?.(puzzleState.elapsedSeconds);
     }
   }, [mysteryContext, puzzleState.completed, puzzleState.elapsedSeconds]);
+
+  // Report Wasgij completion once so IndexedDB unlocks the solution thumbnail
+  useEffect(() => {
+    if (wasgijContext && puzzleState.completed && !wasgijCompletedReportedRef.current) {
+      wasgijCompletedReportedRef.current = true;
+      onWasgijCompleteRef.current?.();
+    }
+  }, [wasgijContext, puzzleState.completed]);
 
   // Close Table Settings popover on outside click or Escape
   useEffect(() => {
@@ -190,7 +212,7 @@ export function PuzzleWorkspace({
     }, options?.durationMs ?? (canUndo ? 6500 : 2400));
   }, []);
 
-  const isIntroActive = !mysteryContext && !puzzleState.hasPlayedIntro && !puzzleState.completed;
+  const isIntroActive = !mysteryContext && !wasgijContext && !puzzleState.hasPlayedIntro && !puzzleState.completed;
 
   // Show gentle Save Progress nudge AFTER the intro finishes (solo unsaved puzzles only; Mystery Snaps invite at reveal)
   useEffect(() => {
@@ -798,10 +820,10 @@ export function PuzzleWorkspace({
         imageUrl={imageUrl}
         settings={puzzleState.settings}
         initialPieces={puzzleState.pieces}
-        playIntro={!mysteryContext && !puzzleState.hasPlayedIntro && !puzzleState.completed}
+        playIntro={!mysteryContext && !wasgijContext && !puzzleState.hasPlayedIntro && !puzzleState.completed}
         completed={puzzleState.completed}
         matTheme={puzzleState.settings.matTheme}
-        ghostOverlayOpacity={mysteryContext && !puzzleState.completed ? 0 : ghostOpacity}
+        ghostOverlayOpacity={(mysteryContext || wasgijContext) && !puzzleState.completed ? 0 : ghostOpacity}
         selectedTapPieceId={selectedTapPieceId}
         onPiecesMutated={handlePiecesMutated}
         onIntroFinished={handleIntroFinished}
@@ -1326,6 +1348,8 @@ export function PuzzleWorkspace({
             <ReferencePeek
               imageUrl={imageUrl}
               title={title}
+              wasgijContext={wasgijContext}
+              onWasgijHintUnlock={onWasgijHintUnlock}
               onGhostOpacityChange={setGhostOpacity}
             />
           )}
@@ -1342,6 +1366,9 @@ export function PuzzleWorkspace({
           cols={puzzleState.settings.cols}
           rotationEnabled={puzzleState.settings.rotationEnabled}
           mysteryContext={mysteryContext}
+          wasgijContext={wasgijContext}
+          solutionImageUrl={imageUrl}
+          aiMeta={aiMeta}
           user={user}
           myReaction={myMysteryReaction}
           reactionStatus={myMysteryReactionStatus}

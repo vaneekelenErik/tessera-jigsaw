@@ -8,6 +8,51 @@ export type RotationAngle = 0 | 90 | 180 | 270;
 export type TrayType = 'unsorted' | 'corners' | 'edges' | 'mixed' | 'color' | 'custom';
 export type TrayDockMode = 'top' | 'right';
 
+export type PuzzleMode = 'classic' | 'wasgij';
+export type PuzzleSource =
+  | 'local_upload'
+  | 'image_bank'
+  | 'ai_studio'
+  | 'ai_wasgij'
+  | 'daily_featured';
+export type ComplexityTier = 'relaxing' | 'balanced' | 'challenging' | 'brutal';
+export type ImageBankCategory = 'villages' | 'nature' | 'comics' | 'patterns';
+export type WasgijTwistType = 'mystery' | 'original' | 'destiny';
+
+export interface TemplatePuzzleMeta {
+  templateId: string;
+  title: string;
+  complexityTier: ComplexityTier;
+  category: ImageBankCategory;
+}
+
+export interface WasgijPuzzleMeta {
+  twistType: WasgijTwistType;
+  clueImageBlob: Blob;
+  boxTagline: string;
+  hintsLeaflet: [string, string, string];
+  unlockedHintCount: 0 | 1 | 2 | 3;
+  solutionRevealed: boolean;
+}
+
+export interface AiPuzzleMeta {
+  modelUsed: string;
+  resolution: '1K' | '2K';
+  styleMasterId?: string;
+  complexityTier?: ComplexityTier;
+  synthIdPresent: true;
+  previewMode?: boolean;
+}
+
+export interface ActiveWasgijContext {
+  twistType: WasgijTwistType;
+  clueImageUrl: string;
+  boxTagline: string;
+  hintsLeaflet: [string, string, string];
+  unlockedHintCount: 0 | 1 | 2 | 3;
+  solutionRevealed: boolean;
+}
+
 // Stored once in IndexedDB `puzzle_assets` store
 export interface PuzzleAsset {
   id: string;
@@ -17,6 +62,11 @@ export interface PuzzleAsset {
   imageWidth: number;
   imageHeight: number;
   createdAt: number;
+  mode?: PuzzleMode;
+  source?: PuzzleSource;
+  templateMeta?: TemplatePuzzleMeta;
+  wasgijMeta?: WasgijPuzzleMeta;
+  aiMeta?: AiPuzzleMeta;
 }
 
 // Stored and debounced in IndexedDB `puzzle_state` store
@@ -86,6 +136,9 @@ export interface PuzzleLibraryEntry {
   rows: number;
   cols: number;
   rotationEnabled: boolean;
+  mode?: PuzzleMode;
+  source?: PuzzleSource;
+  complexityTier?: ComplexityTier;
 }
 
 // Procedural Bézier edge descriptor shared by adjacent pieces

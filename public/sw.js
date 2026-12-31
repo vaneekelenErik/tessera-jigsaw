@@ -1,7 +1,7 @@
 // Offline-capable PWA Service Worker for Tessera Jigsaw Studio
 // Network-first for HTML navigations so new deployments appear immediately,
 // Cache-first for immutable content-hashed Vite bundles and static media.
-const CACHE_NAME = 'tessera-jigsaw-v15';
+const CACHE_NAME = 'tessera-jigsaw-v16';
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/icon.svg',
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === '/sw.js') return;
+  if (url.pathname === '/sw.js' || url.pathname.startsWith('/api/')) return;
 
   // Network-first for HTML navigations so live deploys are never stuck on stale index.html
   const isNavigation =
