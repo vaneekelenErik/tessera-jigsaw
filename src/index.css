@@ -5173,3 +5173,62 @@ button,
     padding: 16px;
   }
 }
+
+/* Friend Invite Top Pill (AuthScreen) & Pending Invite Card (Inbox) */
+.auth-invite-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(196, 98, 56, 0.11);
+  border: 1px solid rgba(196, 98, 56, 0.28);
+  color: #9b4420;
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1.2;
+  margin: 0 auto 2px;
+  max-width: 100%;
+  word-break: break-word;
+}
+
+.auth-invite-pill strong {
+  font-weight: 700;
+  color: #7c3314;
+}
+
+.studio-auth-banner.is-success {
+  background: #edf7f1;
+  border-color: rgba(45, 138, 86, 0.3);
+  color: #1f5f3b;
+}
+
+.studio-auth-banner.is-success .auth-banner-close {
+  color: #1f5f3b;
+}
+
+.social-invite-banner-card {
+  border-color: rgba(196, 98, 56, 0.32);
+  background: linear-gradient(180deg, #fffaf6 0%, #ffffff 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.social-invite-banner-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.social-invite-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.social-invite-banner-actions > button {
+  flex: 1 1 140px;
+  justify-content: center;
+}

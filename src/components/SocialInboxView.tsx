@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Check,
@@ -20,6 +20,7 @@ import {
   acceptFriendRequest,
   claimUserHandle,
   getFriendPeerInfo,
+  getOrCreateFriendInviteToken,
   isValidHandle,
   removeFriendship,
   sendFriendRequestByHandle,
@@ -33,6 +34,7 @@ import {
 import type {
   FriendshipRecord,
   MysterySnapDoc,
+  PendingFriendInvite,
   PublicUserProfile,
 } from '../types/social';
 import type { AuthScreenMode } from './AuthScreen';
@@ -43,6 +45,10 @@ interface SocialInboxViewProps {
   friendships: FriendshipRecord[];
   receivedSnaps: MysterySnapDoc[];
   sentSnaps: MysterySnapDoc[];
+  pendingInvite?: PendingFriendInvite | null;
+  pendingInviteBusy?: boolean;
+  onAcceptPendingInvite?: () => void;
+  onDeclinePendingInvite?: () => void;
   onProfileUpdated: (next: PublicUserProfile) => void;
   onOpenSnap: (snap: MysterySnapDoc) => void;
   onComposeSnapToFriend: (friendUid: string) => void;
@@ -65,6 +71,10 @@ export function SocialInboxView({
   friendships,
   receivedSnaps,
   sentSnaps,
+  pendingInvite,
+  pendingInviteBusy = false,
+  onAcceptPendingInvite,
+  onDeclinePendingInvite,
   onProfileUpdated,
   onOpenSnap,
   onComposeSnapToFriend,
@@ -73,6 +83,7 @@ export function SocialInboxView({
   const [handleDraft, setHandleDraft] = useState(profile?.handle ?? '');
   const [handleBusy, setHandleBusy] = useState(false);
   const [handleMsg, setHandleMsg] = useState<string | null>(null);
+  const [inviteShareBusy, setInviteShareBusy] = useState(false);
 
   const [friendHandleInput, setFriendHandleInput] = useState('');
   const [friendBusy, setFriendBusy] = useState(false);
@@ -80,6 +91,13 @@ export function SocialInboxView({
     null
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Sync handle draft whenever profile loads asynchronously after sign-in
+  useEffect(() => {
+    if (profile?.handle) {
+      setHandleDraft((prev) => (prev.trim().length === 0 ? profile.handle : prev));
+    }
+  }, [profile?.handle]);
 
   const { incomingRequests, outgoingRequests, acceptedFriends } = useMemo(() => {
     if (!user) {
@@ -183,21 +201,29 @@ export function SocialInboxView({
   };
 
   const shareInvite = async () => {
-    if (!profile?.handle) return;
-    const url = buildFriendInviteUrl(profile.handle);
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Add me on Tessera',
-          text: `Add me (@${profile.handle}) on Tessera so we can send each other Mystery Photo Puzzles!`,
-          url,
-        });
-        return;
-      } catch {
-        // fallback to copy
+    if (!profile?.handle || inviteShareBusy) return;
+    setInviteShareBusy(true);
+    try {
+      const token = await getOrCreateFriendInviteToken(profile);
+      const url = buildFriendInviteUrl(profile.handle, token);
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Add me on Tessera',
+            text: `Connect with me (@${profile.handle}) on Tessera so we can send each other Mystery Photo Puzzles!`,
+            url,
+          });
+          return;
+        } catch {
+          // fallback to copy
+        }
       }
+      await copyText('invite', url);
+    } catch (err) {
+      setHandleMsg(err instanceof Error ? err.message : 'Could not prepare invite link.');
+    } finally {
+      setInviteShareBusy(false);
     }
-    await copyText('invite', url);
   };
 
   const visibilityIcon = (v: MysterySnapDoc['visibility']) =>
@@ -214,8 +240,60 @@ export function SocialInboxView({
 
   return (
     <section className="social-inbox-layout" aria-label="Mystery Snap Inbox and Friends">
-      {/* Left Column: Incoming Mystery Snaps + Sent History */}
+      {/* Left Column: Incoming Friend Invite (when arriving via link) + Mystery Inbox + Sent History */}
       <div className="social-col-main">
+        {pendingInvite && (
+          <div id="pending-link-invite-card" className="social-card social-invite-banner-card">
+            <div className="social-invite-banner-body">
+              <div className="snap-inbox-seal">
+                <UserPlus size={18} />
+              </div>
+              <div className="snap-inbox-meta">
+                <div className="snap-inbox-top">
+                  <strong>
+                    {pendingInvite.inviterName
+                      ? `${pendingInvite.inviterName} (@${pendingInvite.handle})`
+                      : `@${pendingInvite.handle}`}
+                  </strong>
+                </div>
+                <span className="snap-inbox-sub">
+                  {pendingInvite.inviteToken
+                    ? 'Invited you to connect as friends on Tessera so you can share private Mystery Snaps.'
+                    : 'Shared their Tessera handle with you. Send a friend request to connect.'}
+                </span>
+              </div>
+            </div>
+            <div className="social-invite-banner-actions">
+              <button
+                type="button"
+                id="btn-accept-link-invite"
+                className="btn-primary-warm"
+                disabled={pendingInviteBusy}
+                onClick={onAcceptPendingInvite}
+              >
+                <Check size={14} />
+                <span>
+                  {pendingInviteBusy
+                    ? 'Connecting…'
+                    : pendingInvite.inviteToken
+                      ? 'Accept Invite'
+                      : 'Send Friend Request'}
+                </span>
+              </button>
+              <button
+                type="button"
+                id="btn-decline-link-invite"
+                className="btn-secondary-soft"
+                disabled={pendingInviteBusy}
+                onClick={onDeclinePendingInvite}
+              >
+                <X size={14} />
+                <span>{pendingInvite.inviteToken ? 'Decline' : 'Dismiss'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="social-card">
           <div className="social-card-header">
             <div className="social-card-title">
@@ -347,7 +425,7 @@ export function SocialInboxView({
               type="text"
               id="input-my-handle"
               className="snap-text-input"
-              placeholder="e.g. erik_puzzles"
+              placeholder="e.g. puzzle_pal"
               value={handleDraft}
               onChange={(e) => setHandleDraft(e.target.value)}
               maxLength={24}
@@ -368,13 +446,16 @@ export function SocialInboxView({
               type="button"
               id="btn-share-friend-invite"
               className="btn-secondary-soft social-invite-btn"
+              disabled={inviteShareBusy}
               onClick={() => void shareInvite()}
             >
               {copiedId === 'invite' ? <Check size={14} /> : <Share2 size={14} />}
               <span>
-                {copiedId === 'invite'
-                  ? 'Invite link copied!'
-                  : `Share Invite Link (@${profile.handle})`}
+                {inviteShareBusy
+                  ? 'Preparing invite link…'
+                  : copiedId === 'invite'
+                    ? 'Invite link copied!'
+                    : `Share Invite Link (@${profile.handle})`}
               </span>
             </button>
           )}

@@ -61,9 +61,10 @@ export function buildSnapShareUrl(snapId: string): string {
   return `${window.location.origin}/s/${snapId}`;
 }
 
-export function buildFriendInviteUrl(handle: string): string {
-  if (typeof window === 'undefined') return `/add/${handle}`;
-  return `${window.location.origin}/add/${handle}`;
+export function buildFriendInviteUrl(handle: string, inviteToken?: string): string {
+  const suffix = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : '';
+  if (typeof window === 'undefined') return `/add/${handle}${suffix}`;
+  return `${window.location.origin}/add/${handle}${suffix}`;
 }
 
 /**

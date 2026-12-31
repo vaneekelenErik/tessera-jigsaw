@@ -188,10 +188,36 @@
         "senderHandle": { "type": "string", "maxLength": 24 },
         "receiverName": { "type": "string", "maxLength": 60 },
         "receiverHandle": { "type": "string", "maxLength": 24 },
+        "inviteToken": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "integer" },
         "updatedAt": { "type": "integer" }
       },
       "required": ["participants", "requestedBy", "status", "senderName", "senderHandle", "receiverName", "receiverHandle", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "User Private Settings",
+      "description": "Owner-only private user document storing the user's persistent friend invite capability token.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "inviteToken": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["uid", "inviteToken", "updatedAt"]
+    },
+    "FriendInvite": {
+      "title": "Friend Invite Capability",
+      "description": "Unenumerable 128-bit capability token allowing recipients of a shared invite link to connect immediately as mutual friends.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 60 },
+        "ownerHandle": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["token", "ownerId", "ownerName", "ownerHandle", "createdAt", "updatedAt"]
     },
     "MysterySnap": {
       "title": "Mystery Snap",
@@ -273,6 +299,14 @@
     "/users_public/{uid}": {
       "schema": "PublicUserProfile",
       "description": "Public display name and @handle profile keyed by UID"
+    },
+    "/users_private/{uid}": {
+      "schema": "UserPrivate",
+      "description": "Owner-only private user settings (persistent friend invite token)"
+    },
+    "/friendInvites/{token}": {
+      "schema": "FriendInvite",
+      "description": "Unenumerable 128-bit friend invite capability token"
     },
     "/handles/{handleLower}": {
       "schema": "HandleClaim",

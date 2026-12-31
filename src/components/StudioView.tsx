@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Camera,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -36,6 +37,7 @@ import type {
 import type {
   FriendshipRecord,
   MysterySnapDoc,
+  PendingFriendInvite,
   PublicUserProfile,
 } from '../types/social';
 import { computeAspectGrid } from '../engine/grid';
@@ -103,6 +105,10 @@ interface StudioViewProps {
   friendships: FriendshipRecord[];
   receivedSnaps: MysterySnapDoc[];
   sentSnaps: MysterySnapDoc[];
+  pendingInvite?: PendingFriendInvite | null;
+  pendingInviteBusy?: boolean;
+  onAcceptPendingInvite?: () => void;
+  onDeclinePendingInvite?: () => void;
   initialTab?: 'create' | 'inbox' | 'library';
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
@@ -126,6 +132,10 @@ export function StudioView({
   friendships,
   receivedSnaps,
   sentSnaps,
+  pendingInvite,
+  pendingInviteBusy = false,
+  onAcceptPendingInvite,
+  onDeclinePendingInvite,
   initialTab = 'create',
   isBusy,
   progressInfo,
@@ -142,6 +152,10 @@ export function StudioView({
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [ingestingLabel, setIngestingLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   // Selected source image state
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
@@ -347,7 +361,8 @@ export function StudioView({
     ).length;
   }, [friendships, user]);
 
-  const inboxBadgeCount = receivedSnaps.length + pendingFriendRequestCount;
+  const inboxBadgeCount =
+    receivedSnaps.length + pendingFriendRequestCount + (pendingInvite ? 1 : 0);
 
   const edgeSummaryLabel =
     edgeDetection === 'corners_and_edges'
@@ -420,9 +435,12 @@ export function StudioView({
       </header>
 
       {authAlert && (
-        <div className="studio-auth-banner" role="alert">
+        <div
+          className={`studio-auth-banner${authAlert.tone === 'success' ? ' is-success' : ''}`}
+          role={authAlert.tone === 'success' ? 'status' : 'alert'}
+        >
           <div className="studio-auth-banner-text">
-            <AlertTriangle size={16} />
+            {authAlert.tone === 'success' ? <Check size={16} /> : <AlertTriangle size={16} />}
             <span>{authAlert.message}</span>
             {authAlert.needsStandaloneBrowser && (
               <a
@@ -880,6 +898,10 @@ export function StudioView({
             friendships={friendships}
             receivedSnaps={receivedSnaps}
             sentSnaps={sentSnaps}
+            pendingInvite={pendingInvite}
+            pendingInviteBusy={pendingInviteBusy}
+            onAcceptPendingInvite={onAcceptPendingInvite}
+            onDeclinePendingInvite={onDeclinePendingInvite}
             onProfileUpdated={onProfileUpdated}
             onOpenSnap={onOpenSnap}
             onComposeSnapToFriend={(friendUid) => {

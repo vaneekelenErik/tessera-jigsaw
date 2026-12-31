@@ -26,8 +26,25 @@ export interface FriendshipRecord {
   senderHandle: string;
   receiverName: string;
   receiverHandle: string;
+  inviteToken?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface FriendInviteDoc {
+  token: string;
+  ownerId: string;
+  ownerName: string;
+  ownerHandle: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PendingFriendInvite {
+  handle: string;
+  inviteToken: string | null;
+  inviterName?: string;
+  inviterUid?: string;
 }
 
 export interface MysterySnapDoc {

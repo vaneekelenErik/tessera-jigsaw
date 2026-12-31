@@ -11,10 +11,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
+import { generateSnapId } from '../engine/snapCrypto';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { FriendshipRecord, PublicUserProfile } from '../types/social';
+import type { FriendInviteDoc, FriendshipRecord, PublicUserProfile } from '../types/social';
 
 export const HANDLE_REGEX = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const INVITE_TOKEN_REGEX = /^[A-Za-z0-9_-]{16,64}$/;
 
 export function normalizeHandle(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();
@@ -65,12 +67,12 @@ export async function ensurePublicUserProfile(user: User): Promise<PublicUserPro
           ...data,
           displayName,
           photoURL,
-          updatedAt: now,
+          updatedAt: Math.max(now, data.createdAt || 0),
         };
         await updateDoc(ref, {
           displayName,
           photoURL,
-          updatedAt: now,
+          updatedAt: next.updatedAt,
         });
         return next;
       }
@@ -131,17 +133,167 @@ export async function claimUserHandle(
     }
   }
 
-  const updatedAt = Date.now();
+  const updatedAt = Math.max(Date.now(), profile.createdAt || 0);
   await updateDoc(doc(db, 'users_public', user.uid), {
     handle,
     updatedAt,
   });
+
+  // Keep existing capability invite doc synced with the new handle if one exists
+  try {
+    const privSnap = await getDoc(doc(db, 'users_private', user.uid));
+    if (privSnap.exists()) {
+      const priv = privSnap.data() as { inviteToken?: string };
+      if (priv.inviteToken && INVITE_TOKEN_REGEX.test(priv.inviteToken)) {
+        const invRef = doc(db, 'friendInvites', priv.inviteToken);
+        const invSnap = await getDoc(invRef);
+        if (invSnap.exists()) {
+          const invData = invSnap.data() as FriendInviteDoc;
+          await updateDoc(invRef, {
+            ownerName: profile.displayName,
+            ownerHandle: handle,
+            updatedAt: Math.max(Date.now(), invData.createdAt || 0),
+          });
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: invite sync will refresh on next Share Invite Link click
+  }
 
   return {
     ...profile,
     handle,
     updatedAt,
   };
+}
+
+/**
+ * Gets or creates the user's persistent 128-bit capability invite token so anyone who clicks
+ * their shared invite link can instantly connect as mutual friends without a backwards request.
+ */
+export async function getOrCreateFriendInviteToken(profile: PublicUserProfile): Promise<string> {
+  if (!profile.handle || !HANDLE_REGEX.test(profile.handle)) {
+    throw new Error('Claim your @handle first before sharing an invite link.');
+  }
+
+  const privRef = doc(db, 'users_private', profile.uid);
+  const now = Date.now();
+  const privSnap = await getDoc(privRef);
+
+  if (privSnap.exists()) {
+    const existingToken = (privSnap.data() as { inviteToken?: string }).inviteToken;
+    if (existingToken && INVITE_TOKEN_REGEX.test(existingToken)) {
+      const invRef = doc(db, 'friendInvites', existingToken);
+      const invSnap = await getDoc(invRef);
+      if (invSnap.exists()) {
+        const invData = invSnap.data() as FriendInviteDoc;
+        if (invData.ownerHandle !== profile.handle || invData.ownerName !== profile.displayName) {
+          await updateDoc(invRef, {
+            ownerName: profile.displayName,
+            ownerHandle: profile.handle,
+            updatedAt: Math.max(now, invData.createdAt || 0),
+          });
+        }
+        return existingToken;
+      }
+    }
+  }
+
+  const token = generateSnapId();
+  const inviteDoc: FriendInviteDoc = {
+    token,
+    ownerId: profile.uid,
+    ownerName: profile.displayName,
+    ownerHandle: profile.handle,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(doc(db, 'friendInvites', token), inviteDoc);
+  await setDoc(privRef, {
+    uid: profile.uid,
+    inviteToken: token,
+    updatedAt: now,
+  });
+
+  return token;
+}
+
+/**
+ * Fetches a friend invite capability document by its exact 128-bit token (requires sign-in).
+ */
+export async function fetchFriendInviteByToken(token: string): Promise<FriendInviteDoc | null> {
+  const cleaned = token.trim();
+  if (!INVITE_TOKEN_REGEX.test(cleaned)) return null;
+  const snap = await getDoc(doc(db, 'friendInvites', cleaned));
+  if (!snap.exists()) return null;
+  return snap.data() as FriendInviteDoc;
+}
+
+/**
+ * Accepts a friend's shared invite link directly via its 128-bit capability token,
+ * immediately establishing a mutual `accepted` friendship (with inviter as `requestedBy`).
+ */
+export async function acceptFriendInviteByToken(
+  currentProfile: PublicUserProfile,
+  rawToken: string
+): Promise<{
+  status: 'accepted' | 'already_friends';
+  inviter: { uid: string; displayName: string; handle: string };
+}> {
+  const invite = await fetchFriendInviteByToken(rawToken);
+  if (!invite) {
+    throw new Error('This friend invite link is no longer valid.');
+  }
+  if (invite.ownerId === currentProfile.uid) {
+    throw new Error('That is your own friend invite link.');
+  }
+
+  const inviter = {
+    uid: invite.ownerId,
+    displayName: invite.ownerName,
+    handle: invite.ownerHandle,
+  };
+
+  const { pairId, participants } = makePairId(currentProfile.uid, invite.ownerId);
+  const pairRef = doc(db, 'friendships', pairId);
+  const existing = await getDoc(pairRef);
+
+  if (existing.exists()) {
+    const data = existing.data() as FriendshipRecord;
+    if (data.status === 'accepted') {
+      return { status: 'already_friends', inviter };
+    }
+    if (data.requestedBy === invite.ownerId) {
+      await updateDoc(pairRef, {
+        status: 'accepted',
+        receiverName: currentProfile.displayName,
+        receiverHandle: currentProfile.handle,
+        updatedAt: Math.max(Date.now(), data.createdAt || 0),
+      });
+      return { status: 'accepted', inviter };
+    }
+    // Upgrade a previously created backwards pending request into an accepted invite friendship
+    await deleteDoc(pairRef);
+  }
+
+  const now = Date.now();
+  const record: Omit<FriendshipRecord, 'id'> = {
+    participants,
+    requestedBy: invite.ownerId,
+    status: 'accepted',
+    senderName: invite.ownerName,
+    senderHandle: invite.ownerHandle,
+    receiverName: currentProfile.displayName,
+    receiverHandle: currentProfile.handle,
+    inviteToken: invite.token,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(pairRef, record);
+  return { status: 'accepted', inviter };
 }
 
 /**

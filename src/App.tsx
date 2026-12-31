@@ -10,6 +10,7 @@ import type {
   ActiveMysterySnapContext,
   FriendshipRecord,
   MysterySnapDoc,
+  PendingFriendInvite,
   PublicUserProfile,
 } from './types/social';
 import { slicePuzzleInWorker } from './engine/workerClient';
@@ -28,7 +29,10 @@ import {
   subscribeUserPuzzles,
 } from './storage/cloudPuzzles';
 import {
+  acceptFriendInviteByToken,
   ensurePublicUserProfile,
+  fetchFriendInviteByToken,
+  findUserByHandle,
   normalizeHandle,
   sendFriendRequestByHandle,
   subscribeFriendships,
@@ -71,18 +75,30 @@ interface ActiveSession {
   mysteryBlob?: Blob;
 }
 
-function parseRouteFromLocation(): { snapId: string | null; addHandle: string | null } {
-  if (typeof window === 'undefined') return { snapId: null, addHandle: null };
+function parseRouteFromLocation(): {
+  snapId: string | null;
+  addHandle: string | null;
+  inviteToken: string | null;
+} {
+  if (typeof window === 'undefined') return { snapId: null, addHandle: null, inviteToken: null };
   const pathname = window.location.pathname;
   const snapMatch = pathname.match(/^\/s\/([A-Za-z0-9_-]{8,64})\/?$/);
-  if (snapMatch) return { snapId: snapMatch[1], addHandle: null };
+  if (snapMatch) return { snapId: snapMatch[1], addHandle: null, inviteToken: null };
   const addMatch = pathname.match(/^\/add\/([A-Za-z0-9_-]{3,24})\/?$/);
-  if (addMatch) return { snapId: null, addHandle: normalizeHandle(addMatch[1]) };
-  return { snapId: null, addHandle: null };
+  if (addMatch) {
+    const params = new URLSearchParams(window.location.search);
+    const rawToken = params.get('invite')?.trim() || null;
+    const validToken = rawToken && /^[A-Za-z0-9_-]{16,64}$/.test(rawToken) ? rawToken : null;
+    return { snapId: null, addHandle: normalizeHandle(addMatch[1]), inviteToken: validToken };
+  }
+  return { snapId: null, addHandle: null, inviteToken: null };
 }
 
 function clearRouteUrl() {
-  if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.pathname !== '/' || window.location.search !== '')
+  ) {
     window.history.replaceState({}, '', '/');
   }
 }
@@ -112,10 +128,15 @@ export function App() {
   const [studioInitialTab, setStudioInitialTab] = useState<'create' | 'inbox' | 'library'>('create');
   const [myMysteryReaction, setMyMysteryReaction] = useState<string>('');
 
-  // Mystery Envelope state (for /s/:snapId links or opening Inbox snaps)
+  // Mystery Envelope & Friend Invite link state
   const initialRoute = parseRouteFromLocation();
   const [pendingSnapId, setPendingSnapId] = useState<string | null>(initialRoute.snapId);
-  const [pendingAddHandle, setPendingAddHandle] = useState<string | null>(initialRoute.addHandle);
+  const [pendingInvite, setPendingInvite] = useState<PendingFriendInvite | null>(
+    initialRoute.addHandle
+      ? { handle: initialRoute.addHandle, inviteToken: initialRoute.inviteToken }
+      : null
+  );
+  const [pendingInviteBusy, setPendingInviteBusy] = useState(false);
   const [envelopeSnap, setEnvelopeSnap] = useState<MysterySnapDoc | null>(null);
   const [envelopeLoading, setEnvelopeLoading] = useState(Boolean(initialRoute.snapId));
   const [envelopeError, setEnvelopeError] = useState<string | null>(null);
@@ -125,6 +146,8 @@ export function App() {
 
   const latestStateRef = useRef<PuzzleState | null>(null);
   const syncingUnsavedIdRef = useRef<string | null>(null);
+  const cameFromSignedOutInviteRef = useRef(false);
+  const autoAcceptingInviteRef = useRef(false);
 
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
@@ -251,27 +274,150 @@ export function App() {
     };
   }, [pendingSnapId, authReady, user]);
 
-  // Handle `/add/:handle` Friend Invite links
+  // Handle `/add/:handle?invite=<token>` Friend Invite links
   useEffect(() => {
-    if (!pendingAddHandle || !authReady) return;
+    if (!pendingInvite || !authReady) return;
     if (!user) {
-      setAuthAlert({
-        message: `Sign in with Google to accept @${pendingAddHandle}'s friend invite.`,
-        needsStandaloneBrowser: false,
-        standaloneUrl: getStandaloneBrowserUrl(),
-      });
+      cameFromSignedOutInviteRef.current = true;
       setAuthScreenMode('signup');
       setAuthScreenOpen(true);
       return;
     }
     if (!profile) return;
 
-    const targetHandle = pendingAddHandle;
-    setPendingAddHandle(null);
-    clearRouteUrl();
+    // 1. User just signed up / logged in from the top invite prompt with a verified invite token -> instant accept!
+    if (pendingInvite.inviteToken && cameFromSignedOutInviteRef.current) {
+      if (autoAcceptingInviteRef.current) return;
+      autoAcceptingInviteRef.current = true;
+      const tokenToAccept = pendingInvite.inviteToken;
+      setPendingInviteBusy(true);
 
-    void sendFriendRequestByHandle(profile, targetHandle)
-      .then((res) => {
+      void acceptFriendInviteByToken(profile, tokenToAccept)
+        .then((res) => {
+          setPendingInvite(null);
+          clearRouteUrl();
+          setStudioInitialTab('inbox');
+          setAuthAlert({
+            message:
+              res.status === 'already_friends'
+                ? `You and ${res.inviter.displayName} (@${res.inviter.handle}) are already friends!`
+                : `You and ${res.inviter.displayName} (@${res.inviter.handle}) are now friends!`,
+            needsStandaloneBrowser: false,
+            standaloneUrl: getStandaloneBrowserUrl(),
+            tone: 'success',
+          });
+        })
+        .catch((err) => {
+          setPendingInvite(null);
+          clearRouteUrl();
+          setAuthAlert({
+            message: err instanceof Error ? err.message : 'Could not accept that friend invite.',
+            needsStandaloneBrowser: false,
+            standaloneUrl: getStandaloneBrowserUrl(),
+          });
+        })
+        .finally(() => {
+          cameFromSignedOutInviteRef.current = false;
+          autoAcceptingInviteRef.current = false;
+          setPendingInviteBusy(false);
+        });
+      return;
+    }
+
+    // 2. User was already signed in (or opened a legacy `/add/:handle` link without token) -> show crisp Accept/Decline card at top of Inbox!
+    if (pendingInvite.inviterName) return;
+    let cancelled = false;
+    setStudioInitialTab('inbox');
+
+    const resolveInviter = async () => {
+      try {
+        if (pendingInvite.inviteToken) {
+          const docData = await fetchFriendInviteByToken(pendingInvite.inviteToken);
+          if (cancelled) return;
+          if (!docData) {
+            setPendingInvite(null);
+            clearRouteUrl();
+            setAuthAlert({
+              message: 'That friend invite link is no longer valid.',
+              needsStandaloneBrowser: false,
+              standaloneUrl: getStandaloneBrowserUrl(),
+            });
+            return;
+          }
+          if (docData.ownerId === profile.uid) {
+            setPendingInvite(null);
+            clearRouteUrl();
+            return;
+          }
+          setPendingInvite((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  handle: docData.ownerHandle,
+                  inviterName: docData.ownerName,
+                  inviterUid: docData.ownerId,
+                }
+              : null
+          );
+        } else {
+          const found = await findUserByHandle(pendingInvite.handle);
+          if (cancelled) return;
+          if (!found || found.uid === profile.uid) {
+            setPendingInvite(null);
+            clearRouteUrl();
+            if (!found) {
+              setAuthAlert({
+                message: `No Tessera player found with handle @${pendingInvite.handle}.`,
+                needsStandaloneBrowser: false,
+                standaloneUrl: getStandaloneBrowserUrl(),
+              });
+            }
+            return;
+          }
+          setPendingInvite((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  handle: found.handle || prev.handle,
+                  inviterName: found.displayName,
+                  inviterUid: found.uid,
+                }
+              : null
+          );
+        }
+      } catch {
+        // Keep handle-only card if lookup fails transiently
+      }
+    };
+
+    void resolveInviter();
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingInvite, authReady, user, profile]);
+
+  const handleAcceptPendingInvite = async () => {
+    if (!pendingInvite || !profile || pendingInviteBusy) return;
+    setPendingInviteBusy(true);
+    try {
+      if (pendingInvite.inviteToken) {
+        const res = await acceptFriendInviteByToken(profile, pendingInvite.inviteToken);
+        setPendingInvite(null);
+        clearRouteUrl();
+        setStudioInitialTab('inbox');
+        setAuthAlert({
+          message:
+            res.status === 'already_friends'
+              ? `You and ${res.inviter.displayName} (@${res.inviter.handle}) are already friends!`
+              : `You and ${res.inviter.displayName} (@${res.inviter.handle}) are now friends!`,
+          needsStandaloneBrowser: false,
+          standaloneUrl: getStandaloneBrowserUrl(),
+          tone: 'success',
+        });
+      } else {
+        const res = await sendFriendRequestByHandle(profile, pendingInvite.handle);
+        setPendingInvite(null);
+        clearRouteUrl();
         setStudioInitialTab('inbox');
         setAuthAlert({
           message:
@@ -280,16 +426,25 @@ export function App() {
               : `Friend request sent to ${res.target.displayName} (@${res.target.handle})!`,
           needsStandaloneBrowser: false,
           standaloneUrl: getStandaloneBrowserUrl(),
+          tone: 'success',
         });
-      })
-      .catch((err) => {
-        setAuthAlert({
-          message: err instanceof Error ? err.message : 'Could not add that friend.',
-          needsStandaloneBrowser: false,
-          standaloneUrl: getStandaloneBrowserUrl(),
-        });
+      }
+    } catch (err) {
+      setAuthAlert({
+        message: err instanceof Error ? err.message : 'Could not accept that invite.',
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
       });
-  }, [pendingAddHandle, authReady, user, profile]);
+    } finally {
+      setPendingInviteBusy(false);
+    }
+  };
+
+  const handleDeclinePendingInvite = () => {
+    cameFromSignedOutInviteRef.current = false;
+    setPendingInvite(null);
+    clearRouteUrl();
+  };
 
   // Save unsaved solo puzzles immediately upon sign-in
   useEffect(() => {
@@ -878,6 +1033,10 @@ export function App() {
           friendships={friendships}
           receivedSnaps={receivedSnaps}
           sentSnaps={sentSnaps}
+          pendingInvite={pendingInvite}
+          pendingInviteBusy={pendingInviteBusy}
+          onAcceptPendingInvite={() => void handleAcceptPendingInvite()}
+          onDeclinePendingInvite={handleDeclinePendingInvite}
           initialTab={studioInitialTab}
           isBusy={isBusy}
           progressInfo={progressInfo}
@@ -919,6 +1078,7 @@ export function App() {
         authBusy={authBusy}
         authAlert={authAlert}
         hasUnsavedPuzzle={hasUnsavedPuzzle}
+        inviteFromHandle={pendingInvite?.handle ?? null}
         onChangeMode={(nextMode) => {
           setAuthAlert(null);
           setAuthScreenMode(nextMode);

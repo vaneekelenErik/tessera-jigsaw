@@ -302,6 +302,36 @@ service cloud.firestore {
         && data.createdAt is int && data.createdAt > 0;
     }
 
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'inviteToken', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'inviteToken', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.inviteToken is string && data.inviteToken.matches('^[A-Za-z0-9_-]{16,64}$')
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidFriendInvite(data, tokenId) {
+      return data.keys().hasAll(['token', 'ownerId', 'ownerName', 'ownerHandle', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'ownerId', 'ownerName', 'ownerHandle', 'createdAt', 'updatedAt'])
+        && tokenId.matches('^[A-Za-z0-9_-]{16,64}$')
+        && data.token is string && data.token == tokenId
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60
+        && data.ownerHandle is string && isValidHandleString(data.ownerHandle)
+        && data.createdAt is int && data.createdAt > 0
+        && data.updatedAt is int && data.updatedAt >= data.createdAt;
+    }
+
+    function isValidInviteAcceptance(data) {
+      return ('inviteToken' in data)
+        && data.inviteToken is string
+        && data.inviteToken.matches('^[A-Za-z0-9_-]{16,64}$')
+        && exists(/databases/$(database)/documents/friendInvites/$(data.inviteToken))
+        && get(/databases/$(database)/documents/friendInvites/$(data.inviteToken)).data.ownerId == data.requestedBy
+        && get(/databases/$(database)/documents/friendInvites/$(data.inviteToken)).data.ownerHandle == data.senderHandle
+        && get(/databases/$(database)/documents/friendInvites/$(data.inviteToken)).data.ownerName == data.senderName;
+    }
+
     function isPairIdForCaller(pairId) {
       return pairId.size() > request.auth.uid.size() + 1
         && pairId.size() <= 260
@@ -331,6 +361,7 @@ service cloud.firestore {
           'senderHandle',
           'receiverName',
           'receiverHandle',
+          'inviteToken',
           'createdAt',
           'updatedAt'
         ])
@@ -347,6 +378,7 @@ service cloud.firestore {
         && data.senderHandle is string && (data.senderHandle == '' || isValidHandleString(data.senderHandle))
         && data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 60
         && data.receiverHandle is string && (data.receiverHandle == '' || isValidHandleString(data.receiverHandle))
+        && (!('inviteToken' in data) || (data.inviteToken is string && data.inviteToken.size() <= 64))
         && data.createdAt is int && data.createdAt > 0
         && data.updatedAt is int && data.updatedAt >= data.createdAt;
     }
@@ -701,6 +733,46 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && request.auth.uid == userId;
     }
 
+    match /users_private/{userId} {
+      allow get: if isAuthenticated() && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && isValidUserPrivate(request.resource.data, userId);
+
+      allow update: if isAuthenticated()
+        && request.auth.uid == userId
+        && areImmutableFieldsUnchanged(['uid'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteToken', 'updatedAt'])
+        && isValidUserPrivate(request.resource.data, userId);
+
+      allow delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    match /friendInvites/{tokenId} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsClaimedHandle(request.resource.data.ownerHandle)
+        && isValidFriendInvite(request.resource.data, tokenId);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['token', 'ownerId', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ownerName',
+          'ownerHandle',
+          'updatedAt'
+        ])
+        && ownsClaimedHandle(request.resource.data.ownerHandle)
+        && isValidFriendInvite(request.resource.data, tokenId);
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
     match /handles/{handleId} {
       allow get: if isAuthenticated();
       allow list: if false;
@@ -724,11 +796,18 @@ service cloud.firestore {
       allow list: if isAuthenticated() && request.auth.uid in resource.data.participants;
 
       allow create: if isAuthenticated()
-        && request.resource.data.requestedBy == request.auth.uid
         && request.auth.uid in request.resource.data.participants
-        && request.resource.data.status == 'pending'
-        && ownsClaimedHandle(request.resource.data.senderHandle)
-        && isValidFriendship(request.resource.data, pairId);
+        && isValidFriendship(request.resource.data, pairId)
+        && (
+          (request.resource.data.requestedBy == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && (!('inviteToken' in request.resource.data) || request.resource.data.inviteToken == '')
+            && ownsClaimedHandle(request.resource.data.senderHandle))
+          || (request.resource.data.requestedBy != request.auth.uid
+            && request.resource.data.status == 'accepted'
+            && isValidInviteAcceptance(request.resource.data)
+            && ownsClaimedHandle(request.resource.data.receiverHandle))
+        );
 
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.participants
@@ -741,6 +820,7 @@ service cloud.firestore {
           'requestedBy',
           'senderName',
           'senderHandle',
+          'inviteToken',
           'createdAt'
         ])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
