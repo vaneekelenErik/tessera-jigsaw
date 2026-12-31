@@ -407,17 +407,19 @@ export function FriendsView({
           </div>
         )}
 
-        {/* Slim 54px Identity & Invite Strip */}
+        {/* Slim Identity & Invite Card */}
         <div className="friends-identity-strip">
           {profile?.handle && !editingHandle ? (
             <div className="friends-identity-row">
               <div className="friends-handle-display">
-                <AtSign size={14} className="friends-handle-at" />
-                <span className="friends-handle-value">{profile.handle}</span>
+                <span className="friends-handle-value">
+                  <span className="friends-handle-at">@</span>
+                  {profile.handle}
+                </span>
                 <button
                   type="button"
                   id="btn-friends-edit-handle"
-                  className="icon-btn-xs"
+                  className="icon-btn-ghost-sm"
                   onClick={() => {
                     setHandleDraft(profile.handle);
                     setEditingHandle(true);
@@ -426,14 +428,14 @@ export function FriendsView({
                   title={t('common.edit')}
                   aria-label={t('common.edit')}
                 >
-                  <Edit3 size={13} />
+                  <Edit3 size={14} />
                 </button>
               </div>
               <div className="friends-identity-actions">
                 <button
                   type="button"
                   id="btn-share-invite-link"
-                  className="btn-secondary-soft btn-compact-invite"
+                  className="btn-compact-invite"
                   disabled={inviteBusy}
                   onClick={() => void handleShareInvite()}
                 >
@@ -481,7 +483,7 @@ export function FriendsView({
           ) : !editingHandle ? (
             <div className="friends-identity-row">
               <span className="friends-claim-prompt">
-                <AtSign size={14} />
+                <AtSign size={15} className="friends-handle-at" />
                 <span>{t('friends.claimStripPrompt')}</span>
               </span>
               <button
@@ -499,7 +501,7 @@ export function FriendsView({
           ) : (
             <form className="social-inline-form" onSubmit={(e) => void handleSaveHandle(e)}>
               <div className="social-at-input">
-                <span>@</span>
+                <span className="social-at-prefix">@</span>
                 <input
                   type="text"
                   id="input-my-handle"
@@ -515,21 +517,21 @@ export function FriendsView({
               <button
                 type="submit"
                 id="btn-claim-handle"
-                className="btn-primary-xs"
+                className="btn-primary-xs btn-inline-submit"
                 disabled={handleBusy}
               >
                 {profile?.handle ? t('common.save') : t('common.claim')}
               </button>
               <button
                 type="button"
-                className="icon-btn-sm"
+                className="icon-btn-sm btn-inline-cancel"
                 aria-label={t('profile.cancelHandleEditAria')}
                 onClick={() => {
                   setEditingHandle(false);
                   setHandleDraft(profile?.handle ?? '');
                 }}
               >
-                <X size={14} />
+                <X size={15} />
               </button>
             </form>
           )}
@@ -541,7 +543,7 @@ export function FriendsView({
         {/* Inline Add-by-@handle Bar */}
         <form className="social-inline-form friends-add-bar" onSubmit={(e) => void handleAddFriend(e)}>
           <div className="social-at-input">
-            <UserPlus size={14} />
+            <UserPlus size={15} className="social-at-icon" aria-hidden="true" />
             <input
               type="text"
               id="input-add-friend-handle"
@@ -556,7 +558,7 @@ export function FriendsView({
           <button
             type="submit"
             id="btn-send-friend-request"
-            className="btn-secondary-soft"
+            className="btn-add-friend"
             disabled={friendBusy || !friendHandleInput.trim()}
           >
             {t('common.add')}
@@ -600,8 +602,10 @@ export function FriendsView({
         {/* Sub-tab Content */}
         {subTab === 'friends' ? (
           acceptedFriends.length === 0 ? (
-            <div className="social-empty-box">
-              <Users size={22} className="social-empty-icon" />
+            <div className="social-empty-box is-spacious">
+              <div className="social-empty-icon">
+                <Users size={22} />
+              </div>
               <p>{t('inbox.noFriendsHint')}</p>
             </div>
           ) : (
@@ -649,9 +653,11 @@ export function FriendsView({
             </div>
           )
         ) : totalRequestsCount === 0 ? (
-          <div className="social-empty-box">
-            <UserCheck size={22} className="social-empty-icon" />
-            <strong>{t('friends.requestsEmptyHeading')}</strong>
+          <div className="social-empty-box is-spacious">
+            <div className="social-empty-icon">
+              <UserCheck size={22} />
+            </div>
+            <h3>{t('friends.requestsEmptyHeading')}</h3>
             <p>{t('friends.requestsEmptySub')}</p>
           </div>
         ) : (
@@ -661,7 +667,7 @@ export function FriendsView({
                 <div className="social-sub-label">{t('inbox.friendRequests')}</div>
                 {incomingRequests.map(({ record, peer }) => (
                   <div key={record.id} className="social-friend-row is-request">
-                    <div>
+                    <div className="friend-row-info">
                       <strong>{peer.displayName}</strong>
                       {peer.handle && <span>@{peer.handle}</span>}
                     </div>
@@ -693,7 +699,7 @@ export function FriendsView({
                 <div className="social-sub-label">{t('inbox.pendingSent')}</div>
                 {outgoingRequests.map(({ record, peer }) => (
                   <div key={record.id} className="social-friend-row is-pending">
-                    <div>
+                    <div className="friend-row-info">
                       <strong>{peer.displayName}</strong>
                       {peer.handle && <span>@{peer.handle}</span>}
                     </div>

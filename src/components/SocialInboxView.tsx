@@ -228,35 +228,33 @@ export function SocialInboxView({
             </div>
           </div>
         ) : (
-          <div className="social-card">
-            <div className="snap-list">
-              {receivedSnaps.map((snap) => (
-                <div key={snap.id} className="snap-inbox-item">
-                  <div className="snap-inbox-seal" aria-hidden="true">
-                    <Sparkles size={16} />
-                  </div>
-                  <div className="snap-inbox-body">
-                    <div className="snap-inbox-top">
-                      <strong>{snap.senderName}</strong>
-                      <span className="snap-item-time">{formatRelativeTime(snap.createdAt)}</span>
-                    </div>
-                    <div className="snap-inbox-meta">
-                      <span>
-                        {snap.pieceCount} {t('common.piecePlural')}
-                      </span>
-                      {snap.teaserHint && <span>· “{snap.teaserHint}”</span>}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-primary-xs"
-                    onClick={() => onOpenSnap(snap)}
-                  >
-                    {t('inbox.unwrapBtn')}
-                  </button>
+          <div className="snap-list">
+            {receivedSnaps.map((snap) => (
+              <div key={snap.id} className="snap-inbox-item">
+                <div className="snap-inbox-seal" aria-hidden="true">
+                  <Sparkles size={16} />
                 </div>
-              ))}
-            </div>
+                <div className="snap-inbox-body">
+                  <div className="snap-inbox-top">
+                    <strong>{snap.senderName}</strong>
+                    <span className="snap-item-time">{formatRelativeTime(snap.createdAt)}</span>
+                  </div>
+                  <div className="snap-inbox-meta">
+                    <span>
+                      {snap.pieceCount} {t('common.piecePlural')}
+                    </span>
+                    {snap.teaserHint && <span>· “{snap.teaserHint}”</span>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary-xs"
+                  onClick={() => onOpenSnap(snap)}
+                >
+                  {t('inbox.unwrapBtn')}
+                </button>
+              </div>
+            ))}
           </div>
         )
       ) : sentSnaps.length === 0 ? (
@@ -271,74 +269,72 @@ export function SocialInboxView({
           </button>
         </div>
       ) : (
-        <div className="social-card">
-          <div className="snap-list">
-            {sentSnaps.map((snap) => {
-              const isExpired = snap.expiresAt < Date.now();
-              return (
-                <div key={snap.id} className="snap-sent-item">
-                  <div className="snap-sent-body">
-                    <div className="snap-sent-top">
-                      <span className={`snap-vis-pill is-${snap.visibility}`}>
-                        {visibilityIcon(snap.visibility)}
-                        <span>{visibilityLabel(snap.visibility)}</span>
-                      </span>
-                      <span className="snap-item-time">
-                        <Clock size={11} />
-                        {formatRelativeTime(snap.createdAt)}
-                      </span>
-                      {isExpired && <span className="snap-expired-tag">{t('inbox.expiredTag')}</span>}
-                    </div>
-                    <div className="snap-inbox-meta">
-                      <span>
-                        {snap.pieceCount} {t('common.pcsShort')}
-                      </span>
-                      <span>
-                        ·{' '}
-                        {snap.recipientNames.length > 0
-                          ? t('inbox.sentTo', { names: snap.recipientNames.join(', ') })
-                          : snap.teaserHint
-                            ? `“${snap.teaserHint}”`
-                            : snap.visibility === 'invite_link'
-                              ? t('inbox.sentInviteFallback')
-                              : t('inbox.sentLinkFallback')}
-                      </span>
-                    </div>
-                    <SentSnapActivity snapId={snap.id} />
+        <div className="snap-list">
+          {sentSnaps.map((snap) => {
+            const isExpired = snap.expiresAt < Date.now();
+            return (
+              <div key={snap.id} className="snap-sent-item">
+                <div className="snap-sent-body">
+                  <div className="snap-sent-top">
+                    <span className={`snap-vis-pill is-${snap.visibility}`}>
+                      {visibilityIcon(snap.visibility)}
+                      <span>{visibilityLabel(snap.visibility)}</span>
+                    </span>
+                    <span className="snap-item-time">
+                      <Clock size={11} />
+                      {formatRelativeTime(snap.createdAt)}
+                    </span>
+                    {isExpired && <span className="snap-expired-tag">{t('inbox.expiredTag')}</span>}
                   </div>
-                  <div className="snap-sent-actions">
-                    {!isExpired && (
-                      <button
-                        type="button"
-                        className="btn-ghost-xs"
-                        onClick={() => void handleCopySentSnapLink(snap)}
-                        title={
-                          snap.visibility === 'invite_link'
-                            ? t('inbox.copySnapInviteTitle')
-                            : t('inbox.copySnapLinkTitle')
-                        }
-                      >
-                        {copiedId === snap.id ? <Check size={13} /> : <Copy size={13} />}
-                        <span>
-                          {copiedId === snap.id ? t('common.copied') : t('common.link')}
-                        </span>
-                      </button>
-                    )}
+                  <div className="snap-inbox-meta">
+                    <span>
+                      {snap.pieceCount} {t('common.pcsShort')}
+                    </span>
+                    <span>
+                      ·{' '}
+                      {snap.recipientNames.length > 0
+                        ? t('inbox.sentTo', { names: snap.recipientNames.join(', ') })
+                        : snap.teaserHint
+                          ? `“${snap.teaserHint}”`
+                          : snap.visibility === 'invite_link'
+                            ? t('inbox.sentInviteFallback')
+                            : t('inbox.sentLinkFallback')}
+                    </span>
+                  </div>
+                  <SentSnapActivity snapId={snap.id} />
+                </div>
+                <div className="snap-sent-actions">
+                  {!isExpired && (
                     <button
                       type="button"
-                      className="btn-danger-icon-sm"
-                      disabled={deletingSnapId === snap.id}
-                      onClick={() => void handleDeleteSnap(snap.id)}
-                      title={t('inbox.unsendTitle')}
-                      aria-label={t('inbox.unsendAria')}
+                      className="btn-ghost-xs"
+                      onClick={() => void handleCopySentSnapLink(snap)}
+                      title={
+                        snap.visibility === 'invite_link'
+                          ? t('inbox.copySnapInviteTitle')
+                          : t('inbox.copySnapLinkTitle')
+                      }
                     >
-                      <Trash2 size={14} />
+                      {copiedId === snap.id ? <Check size={13} /> : <Copy size={13} />}
+                      <span>
+                        {copiedId === snap.id ? t('common.copied') : t('common.link')}
+                      </span>
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-danger-icon-sm"
+                    disabled={deletingSnapId === snap.id}
+                    onClick={() => void handleDeleteSnap(snap.id)}
+                    title={t('inbox.unsendTitle')}
+                    aria-label={t('inbox.unsendAria')}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

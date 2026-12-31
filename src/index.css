@@ -34,8 +34,23 @@
   --shadow-lg: 0 20px 48px rgba(15, 18, 24, 0.28);
 
   --radius-sm: 8px;
+  --radius-ctrl: 10px;
   --radius-md: 14px;
+  --radius-card: 16px;
   --radius-lg: 20px;
+
+  /* 4px Spatial & Control Rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --gutter-mobile: 16px;
+  --gutter-desktop: 24px;
+  --ctrl-sm: 34px;
+  --ctrl-md: 42px;
+  --ctrl-lg: 44px;
 }
 
 *,
@@ -5864,11 +5879,11 @@ button,
 
 @media (max-width: 767px) {
   .studio-header {
-    padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px
-      max(14px, env(safe-area-inset-left));
-    min-height: 52px;
+    padding: max(10px, env(safe-area-inset-top)) max(var(--gutter-mobile), env(safe-area-inset-right))
+      10px max(var(--gutter-mobile), env(safe-area-inset-left));
+    min-height: 54px;
     flex-wrap: nowrap;
-    gap: 10px;
+    gap: var(--space-3);
   }
 
   .studio-tagline {
@@ -5894,8 +5909,8 @@ button,
   }
 
   .studio-main {
-    padding: 8px max(14px, env(safe-area-inset-right))
-      calc(84px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    padding: var(--space-3) max(var(--gutter-mobile), env(safe-area-inset-right))
+      calc(84px + env(safe-area-inset-bottom)) max(var(--gutter-mobile), env(safe-area-inset-left));
   }
 
   .hide-mobile-heading,
@@ -5906,7 +5921,7 @@ button,
   .photo-preview-stage {
     min-height: 148px;
     max-height: 210px;
-    padding: 8px;
+    padding: var(--space-2);
   }
 
   .photo-crop-frame,
@@ -5942,7 +5957,7 @@ button,
     justify-content: center;
     gap: 3px;
     padding: 2px 4px;
-    border-radius: 10px;
+    border-radius: var(--radius-ctrl);
     cursor: pointer;
     min-width: 0;
     transition: color 140ms ease, background 140ms ease;
@@ -5996,27 +6011,35 @@ button,
 }
 
 /* ============================================================================
-   Phase 2: Shared Segmented Switch, Buttons & Calm Guest / Empty States
+   Phase 2: Systematic Controls, Inputs, Segmented Switch & Empty States
    ============================================================================ */
+.snap-passcode-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .section-segmented-switch {
-  display: inline-grid;
+  display: grid;
   grid-template-columns: 1fr 1fr;
   width: 100%;
-  max-width: 380px;
-  padding: 4px;
+  max-width: 400px;
+  min-height: var(--ctrl-lg);
+  padding: var(--space-1);
   border-radius: 12px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .section-seg-btn {
   border: none;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  padding: 8px 12px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
   border-radius: 9px;
   cursor: pointer;
   display: inline-flex;
@@ -6058,25 +6081,163 @@ button,
   background: var(--accent-warm);
 }
 
+/* Systematic Inline Form & Elevated Input Well */
+.social-inline-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.social-at-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--ctrl-lg);
+  padding: 0 var(--space-3);
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.social-at-input:focus-within {
+  border-color: var(--accent-warm);
+  box-shadow: 0 0 0 3px var(--accent-warm-soft);
+}
+
+.social-at-icon {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.social-at-prefix {
+  color: var(--accent-warm);
+  font-weight: 700;
+  font-size: 0.92rem;
+  flex-shrink: 0;
+}
+
+.social-at-input input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0;
+}
+
+.social-at-input input::placeholder {
+  color: var(--ink-muted);
+  font-weight: 450;
+}
+
+.friends-identity-strip .social-at-input {
+  height: 38px;
+  border-radius: var(--radius-ctrl);
+  background: var(--bg-studio);
+  box-shadow: none;
+}
+
+.btn-inline-submit {
+  height: 38px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-ctrl);
+}
+
+.btn-inline-cancel {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-ctrl);
+}
+
+.btn-add-friend {
+  height: var(--ctrl-lg);
+  padding: 0 var(--space-4);
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--accent-warm);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 650;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.btn-add-friend:hover:not(:disabled) {
+  background: var(--accent-warm-hover);
+}
+
+.btn-add-friend:disabled {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+.social-feedback-msg {
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 2px 2px 0;
+}
+
+.social-feedback-msg.is-ok {
+  color: var(--accent-sage);
+}
+
+.social-feedback-msg.is-err {
+  color: #b43c2c;
+}
+
+.social-sub-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+
+.social-row-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
 .social-guest-card {
   max-width: 480px;
-  margin: 28px auto;
+  margin: var(--space-6) auto;
   text-align: center;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 32px 24px;
+  padding: var(--space-6) var(--space-5);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   box-shadow: var(--shadow-sm);
 }
 
 .social-guest-icon {
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
   display: grid;
@@ -6098,15 +6259,21 @@ button,
 }
 
 .social-empty-box.is-spacious {
-  padding: 32px 20px;
+  padding: var(--space-6) var(--space-5);
+  background: var(--bg-card);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-card);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .social-empty-box.is-compact {
-  padding: 18px 14px;
+  padding: var(--space-5) var(--space-4);
+  background: var(--bg-studio);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6115,19 +6282,20 @@ button,
 
 .social-empty-circle,
 .social-empty-icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
   display: grid;
   place-items: center;
+  margin-bottom: 2px;
 }
 
 .social-empty-box h3 {
-  margin: 2px 0 0;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 1.06rem;
   color: var(--ink-primary);
 }
 
@@ -6135,23 +6303,27 @@ button,
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
+/* Uniform 34px Compact Buttons & Icon Buttons */
 .btn-ghost-xs {
+  height: var(--ctrl-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--ink-primary);
-  border-radius: 8px;
-  padding: 5px 10px;
+  border-radius: var(--radius-ctrl);
+  padding: 0 var(--space-3);
   font-size: 0.78rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 130ms ease, border-color 130ms ease;
 }
 
 .btn-ghost-xs:hover {
@@ -6159,12 +6331,13 @@ button,
 }
 
 .btn-danger-icon-sm,
-.icon-btn-sm,
-.icon-btn-xs {
+.icon-btn-sm {
+  width: var(--ctrl-sm);
+  height: var(--ctrl-sm);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-card);
+  background: var(--bg-studio);
   color: var(--ink-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-ctrl);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6173,15 +6346,39 @@ button,
   transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
 }
 
-.btn-danger-icon-sm,
-.icon-btn-sm {
-  width: 32px;
-  height: 32px;
+.icon-btn-ghost-sm {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.icon-btn-ghost-sm:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
 }
 
 .icon-btn-xs {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-studio);
+  color: var(--ink-secondary);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 130ms ease, color 130ms ease;
 }
 
 .icon-btn-sm:hover,
@@ -6204,42 +6401,90 @@ button,
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .snap-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
+}
+
+.inbox-feed-shell .snap-inbox-item,
+.inbox-feed-shell .snap-sent-item {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) 14px;
+  box-shadow: var(--shadow-sm);
+  gap: var(--space-3);
+}
+
+.inbox-feed-shell .snap-inbox-seal {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.inbox-feed-shell .snap-inbox-top strong {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-feed-shell .btn-primary-xs {
+  height: var(--ctrl-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-ctrl);
 }
 
 .snap-inbox-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
+/* Override legacy column flex so piece count + teaser stay cleanly inline */
+.snap-inbox-body .snap-inbox-meta,
+.snap-sent-body .snap-inbox-meta {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
 .snap-item-time {
-  font-size: 0.72rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
   color: var(--ink-muted);
   flex-shrink: 0;
 }
 
 .snap-sent-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .snap-sent-top {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: var(--space-2);
 }
 
 .snap-expired-tag {
@@ -6247,7 +6492,7 @@ button,
   font-weight: 650;
   color: #a3432f;
   background: rgba(180, 60, 44, 0.08);
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
 }
 
@@ -6256,7 +6501,7 @@ button,
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .sent-snap-activity.is-waiting {
@@ -6293,8 +6538,8 @@ button,
 .puzzles-filter-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -6305,11 +6550,12 @@ button,
 }
 
 .puzzles-filter-chip {
+  height: var(--ctrl-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   color: var(--ink-secondary);
   border-radius: 999px;
-  padding: 7px 13px;
+  padding: 0 13px;
   font-size: 0.82rem;
   font-weight: 600;
   display: inline-flex;
@@ -6373,18 +6619,6 @@ button,
   color: var(--accent-warm);
 }
 
-@media (max-width: 680px) {
-  .puzzles-filter-bar {
-    gap: 6px;
-    margin-bottom: 12px;
-  }
-
-  .puzzles-filter-chip {
-    padding: 7px 11px;
-    font-size: 0.79rem;
-  }
-}
-
 /* ============================================================================
    Phase 2: Dedicated Friends Tab & Master-Detail Friend History
    ============================================================================ */
@@ -6392,8 +6626,8 @@ button,
   max-width: 1060px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(320px, 410px) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  gap: var(--space-5);
   align-items: start;
 }
 
@@ -6401,31 +6635,36 @@ button,
 .friends-detail-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
   min-width: 0;
+}
+
+.friends-list-pane .section-segmented-switch {
+  max-width: 100%;
+  margin-top: var(--space-1);
 }
 
 .pending-invite-banner {
   background: linear-gradient(180deg, #fffaf5 0%, #ffffff 100%);
   border: 1.5px solid rgba(196, 98, 56, 0.34);
-  border-radius: var(--radius-lg);
-  padding: 14px;
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   box-shadow: var(--shadow-sm);
 }
 
 .pending-invite-banner-left {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .pending-invite-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-ctrl);
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
   display: grid;
@@ -6453,43 +6692,51 @@ button,
 
 .pending-invite-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .pending-invite-actions > button {
   flex: 1;
+  min-height: 38px;
   justify-content: center;
 }
 
-/* Slim Identity & Invite Strip */
+/* Slim Elevated Identity & Invite Card */
 .friends-identity-strip {
-  padding: 12px 14px;
-  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .friends-identity-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  min-height: 34px;
+  gap: var(--space-2);
+  min-height: var(--ctrl-sm);
 }
 
 .friends-handle-display {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .friends-handle-at {
   color: var(--accent-warm);
-  flex-shrink: 0;
+  font-weight: 700;
 }
 
 .friends-handle-value {
   font-size: 0.95rem;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6504,18 +6751,41 @@ button,
 }
 
 .btn-compact-invite {
-  padding: 6px 11px;
-  font-size: 0.78rem;
-  min-height: 32px;
+  height: var(--ctrl-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-studio);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 130ms ease, border-color 130ms ease;
+}
+
+.btn-compact-invite:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn-compact-invite:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .friends-claim-prompt {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.82rem;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 500;
   color: var(--ink-secondary);
+  min-width: 0;
 }
 
 .friends-more-wrap {
@@ -6526,7 +6796,7 @@ button,
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  min-width: 196px;
+  min-width: 204px;
   background: var(--bg-card);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -6544,11 +6814,11 @@ button,
   color: var(--ink-primary);
   font-size: 0.82rem;
   font-weight: 550;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
   text-align: left;
   width: 100%;
@@ -6570,26 +6840,21 @@ button,
   background: #fdf0ee;
 }
 
-.friends-add-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .friends-rows-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .friend-list-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  gap: var(--space-3);
+  padding: var(--space-3) 14px;
+  border-radius: var(--radius-card);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
@@ -6617,9 +6882,9 @@ button,
 }
 
 .friend-row-avatar {
-  width: 38px;
-  height: 38px;
-  font-size: 0.92rem;
+  width: 40px;
+  height: 40px;
+  font-size: 0.94rem;
 }
 
 .friend-detail-avatar {
@@ -6629,7 +6894,7 @@ button,
 }
 
 .friend-row-info {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -6637,7 +6902,8 @@ button,
 }
 
 .friend-row-info strong {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  font-weight: 650;
   color: var(--ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6645,7 +6911,7 @@ button,
 }
 
 .friend-row-info span {
-  font-size: 0.77rem;
+  font-size: 0.78rem;
   color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6655,22 +6921,24 @@ button,
 .friend-row-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex-shrink: 0;
 }
 
 .btn-snap-mini {
+  height: 32px;
   border: 1px solid rgba(196, 98, 56, 0.28);
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
   border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 0.76rem;
+  padding: 0 var(--space-3);
+  font-size: 0.78rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
+  transition: background 130ms ease, color 130ms ease;
 }
 
 .btn-snap-mini:hover {
@@ -6685,17 +6953,17 @@ button,
 .friends-requests-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .social-friend-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: 13px;
-  background: var(--bg-card);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: 12px;
+  background: var(--bg-studio);
   border: 1px solid var(--border-subtle);
 }
 
@@ -6705,27 +6973,27 @@ button,
 }
 
 .social-friend-row.is-pending {
-  opacity: 0.86;
+  opacity: 0.88;
 }
 
-/* Friend Detail Pane */
+/* Friend Detail Pane (Elevated Card Surface) */
 .friends-detail-empty {
   background: var(--bg-card);
   border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: 48px 24px;
+  border-radius: var(--radius-card);
+  padding: 48px var(--space-6);
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
   color: var(--ink-secondary);
 }
 
 .friends-detail-empty-icon {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: var(--bg-subtle);
   color: var(--ink-muted);
   display: grid;
@@ -6739,14 +7007,21 @@ button,
 }
 
 .friends-detail-card {
-  gap: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .friends-detail-hero {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-bottom: 14px;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -6754,13 +7029,13 @@ button,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .friends-detail-identity {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -6779,7 +7054,7 @@ button,
 .friends-detail-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .friend-stat-pill {
@@ -6788,24 +7063,25 @@ button,
   color: var(--ink-secondary);
   background: var(--bg-studio);
   border: 1px solid var(--border-subtle);
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
 }
 
 .friends-detail-cta {
   width: 100%;
+  min-height: var(--ctrl-lg);
   justify-content: center;
 }
 
 .friends-detail-history {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .friends-history-heading {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -6815,14 +7091,14 @@ button,
 .friends-history-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .friend-history-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
+  gap: var(--space-3);
+  padding: var(--space-3);
   border-radius: 12px;
   background: var(--bg-studio);
   border: 1px solid var(--border-subtle);
@@ -6836,7 +7112,7 @@ button,
 .friend-history-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 9px;
+  border-radius: var(--radius-ctrl);
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
@@ -6845,7 +7121,7 @@ button,
 .friend-history-icon {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-ctrl);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -6867,7 +7143,7 @@ button,
 }
 
 .friend-history-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -6878,11 +7154,11 @@ button,
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .friend-history-top strong {
-  font-size: 0.85rem;
+  font-size: 0.86rem;
   color: var(--ink-primary);
 }
 
@@ -6920,15 +7196,28 @@ button,
     max-width: 100%;
   }
 
-  .friends-identity-strip {
-    padding: 10px 12px;
+  /* Prevent iOS Safari auto-zoom on inputs */
+  .social-at-input input {
+    font-size: 16px;
+  }
+
+  .friends-detail-card {
+    padding: var(--space-4);
+  }
+
+  .puzzles-filter-bar {
+    gap: 6px;
+    margin-bottom: var(--space-3);
+  }
+
+  .puzzles-filter-chip {
+    padding: 0 11px;
+    font-size: 0.79rem;
   }
 
   .snap-inbox-item,
   .snap-sent-item {
-    padding: 10px;
-    gap: 10px;
+    padding: var(--space-3);
+    gap: var(--space-3);
   }
 }
-
-
