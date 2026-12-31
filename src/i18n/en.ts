@@ -43,6 +43,9 @@ export const en = {
   'nav.create': 'Create',
   'nav.inbox': 'Inbox',
   'nav.saved': 'Saved',
+  'nav.puzzles': 'Puzzles',
+  'nav.friends': 'Friends',
+  'nav.back': 'Back',
 
   // Studio — Photo upload & crop
   'studio.choosePhotoAria': 'Choose puzzle photo',
@@ -228,7 +231,7 @@ export const en = {
   'sendSnap.successFriendsAfter':
     '. It’s waiting in their Tessera Inbox — nobody else can open it, even with the link.',
   'sendSnap.successInvite':
-    'Share this Snap Invite link with anyone new! When they sign in with Google, you’ll automatically become friends and they’ll unwrap your {count}-piece Mystery Snap right away.',
+    'Send directly to the person you’re inviting — anyone with this link can sign in with Google, connect as your friend, and unwrap your {count}-piece Snap. You can unsend the photo anytime from Inbox → Sent.',
   'sendSnap.successPasscode':
     'Your photo is end-to-end encrypted with your passcode. Share the link below, then tell your friend the secret code separately!',
   'sendSnap.secretPasscodeLabel': 'Secret passcode:',
@@ -254,22 +257,27 @@ export const en = {
   'sendSnap.blindSub': '{count} pieces ({cols}×{rows}) · Reference Peek hidden until solved',
   'sendSnap.whoCanOpen': 'Who can open this Snap?',
   'sendSnap.privacyAria': 'Snap privacy mode',
+  'sendSnap.groupPrivate': 'Private',
+  'sendSnap.groupShareable': 'Shareable Links',
   'sendSnap.visFriendsTitle': 'Friends Only',
-  'sendSnap.visFriendsSub': 'Locked to chosen accounts',
+  'sendSnap.visFriendsSub': 'Locked to chosen friends',
+  'sendSnap.visFriendsSubNoFriends': 'Available after adding friends',
   'sendSnap.visInviteTitle': 'Snap Invite',
-  'sendSnap.visInviteSub': 'Friend invite + Snap',
+  'sendSnap.visInviteSub': 'Sign-in link · adds friend',
   'sendSnap.visPasscodeTitle': 'Passcode Link',
   'sendSnap.visPasscodeSub': 'AES-256 encrypted link',
   'sendSnap.visPublicTitle': 'Public Link',
   'sendSnap.visPublicSub': 'Anyone with link',
   'sendSnap.noFriendsYet':
-    'You haven’t added any friends yet. Try Snap Invite to send a puzzle & invite together!',
-  'sendSnap.addFriendsInInbox': 'Add Friends in Inbox',
+    'Private Friends-Only Snaps are available once you have connected as friends. Add a friend first, or use a Passcode Link / Snap Invite below.',
+  'sendSnap.addFriendsInInbox': 'Go to Friends',
   'sendSnap.inviteNeedHandle':
     'Claim your @handle first so friends who open this Snap Invite automatically connect with you.',
   'sendSnap.claimHandleBtn': 'Claim @handle',
   'sendSnap.inviteInfo':
     'Bundles this Mystery Snap with your @{handle} friend invite. When they sign in with Google, you instantly become friends and the puzzle opens right away.',
+  'sendSnap.inviteNotPrivateWarning':
+    'Not strictly private: anyone this link is forwarded to can sign in with Google, add you as a friend, and open this photo. To share privately, add them as a friend first (Friends Only) or use a Passcode Link.',
   'sendSnap.passcodePlaceholder': 'Secret passcode (4–32 chars)',
   'sendSnap.passcodeHintPlaceholder': "Optional passcode hint (e.g. Our dog's name)",
   'sendSnap.hidePasscodeAria': 'Hide passcode',
@@ -407,6 +415,61 @@ export const en = {
   'inbox.removeFriendAria': 'Remove {name}',
   'inbox.noFriendsHint': 'Add friends to exchange private Friends-Only Mystery Snaps.',
   'inbox.pendingSent': 'Pending Sent',
+  'inbox.tabReceived': 'Received',
+  'inbox.tabSent': 'Sent',
+  'inbox.receivedEmptyTitle': 'All caught up',
+  'inbox.receivedEmptyCopy':
+    'No unopened Mystery Snaps waiting right now. Send one from Create or invite a friend!',
+  'inbox.solvedSnapsMovedHint': 'Already solved a Snap? Find it in Puzzles → Snaps.',
+  'inbox.goToCreate': 'Create a Snap',
+
+  // Puzzles Archive (In Progress / Completed / Solved Snaps)
+  'puzzles.title': 'Puzzles',
+  'puzzles.filterAria': 'Puzzle archive filters',
+  'puzzles.filterInProgress': 'In Progress',
+  'puzzles.filterCompleted': 'Completed',
+  'puzzles.filterSnaps': 'Snaps',
+  'puzzles.inProgressEmptyHeading': 'No puzzles in progress',
+  'puzzles.inProgressEmptySub': 'Pick a photo in Create and your progress saves here automatically.',
+  'puzzles.completedEmptyHeading': 'No completed puzzles yet',
+  'puzzles.completedEmptySub': 'Finish any solo puzzle to build your completed gallery.',
+  'puzzles.snapsSub': 'Mystery Snaps you’ve unwrapped and solved',
+  'puzzles.snapsEmptyHeading': 'No solved Mystery Snaps yet',
+  'puzzles.snapsEmptySub':
+    'Unwrap a friend’s Mystery Snap in Inbox and it will be saved here once you solve it.',
+  'puzzles.fromSender': 'From {name}',
+  'puzzles.deleteSolvedAria': 'Remove solved Snap from {name}',
+
+  // Friends & Friend Detail
+  'friends.aria': 'Friends and requests',
+  'friends.guestHeading': 'Friends on Tessera',
+  'friends.guestCopy':
+    'Sign in with Google to claim your @handle, add friends, and send private Friends-Only Mystery Snaps.',
+  'friends.tabFriends': 'Friends',
+  'friends.tabRequests': 'Requests',
+  'friends.shareInviteShort': 'Share Invite',
+  'friends.moreInviteAria': 'Invite link options',
+  'friends.copyInviteItem': 'Copy invite link',
+  'friends.resetInviteItem': 'Reset invite link',
+  'friends.inviteResetSuccess': 'Invite link reset — previous links no longer work.',
+  'friends.inviteResetError': 'Could not reset invite link.',
+  'friends.claimStripPrompt': 'Claim your @handle to invite friends',
+  'friends.requestsEmptyHeading': 'No pending requests',
+  'friends.requestsEmptySub': 'Friend requests you receive or send will show up here.',
+  'friends.detailBack': 'Friends',
+  'friends.detailMoreAria': 'Friend options',
+  'friends.detailSendSnap': 'Send Mystery Snap',
+  'friends.detailSharedHistory': 'Shared History',
+  'friends.detailHistoryEmpty':
+    'No Snaps exchanged with {name} yet. Send the first Mystery Snap!',
+  'friends.detailSelectPrompt': 'Select a friend to see your shared Mystery Snap history.',
+  'friends.detailSentByYou': 'You sent a Snap',
+  'friends.detailSentByThem': '{name} sent a Snap',
+  'friends.detailSolvedByYou': 'Solved by you',
+  'friends.detailWaitingUnwrap': 'Waiting to unwrap',
+  'friends.detailStatExchanged': 'Snaps shared',
+  'friends.detailStatSolved': 'Solved',
+  'friends.cancelRequest': 'Cancel',
 
   // Puzzle Workspace & Board
   'board.canvasAria': 'Interactive jigsaw puzzle board',

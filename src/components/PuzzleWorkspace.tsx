@@ -70,6 +70,7 @@ interface PuzzleWorkspaceProps {
   onOpenAuth: (mode: AuthScreenMode) => void;
   onSignOut: () => void;
   onExitToLibrary: () => void;
+  onOpenPuzzles?: () => void;
   onReplayPuzzle: () => void;
 }
 
@@ -94,6 +95,7 @@ export function PuzzleWorkspace({
   onOpenAuth,
   onSignOut,
   onExitToLibrary,
+  onOpenPuzzles,
   onReplayPuzzle,
 }: PuzzleWorkspaceProps) {
   const { locale, setLocale, t, localizeTrayLabel } = useI18n();
@@ -748,6 +750,15 @@ export function PuzzleWorkspace({
     onExitToLibrary();
   };
 
+  const handleOpenPuzzles = async () => {
+    await saverRef.current.flush();
+    if (onOpenPuzzles) {
+      onOpenPuzzles();
+    } else {
+      onExitToLibrary();
+    }
+  };
+
   const hoveredTrayLabel = useMemo(() => {
     if (!boardDragOverTray || boardDragOverTray.isCluster) return null;
     const found = puzzleState.trays.find((tr) => tr.id === boardDragOverTray.trayId);
@@ -856,7 +867,7 @@ export function PuzzleWorkspace({
               onDismissSaveNudge={() => setShowSaveNudge(false)}
               onOpenAuth={onOpenAuth}
               onSignOut={onSignOut}
-              onOpenLibrary={user ? handleBack : undefined}
+              onOpenLibrary={user ? () => void handleOpenPuzzles() : undefined}
             />
           }
           onSelectTapPiece={setSelectedTapPieceId}
@@ -884,7 +895,7 @@ export function PuzzleWorkspace({
             onDismissSaveNudge={() => setShowSaveNudge(false)}
             onOpenAuth={onOpenAuth}
             onSignOut={onSignOut}
-            onOpenLibrary={user ? handleBack : undefined}
+            onOpenLibrary={user ? () => void handleOpenPuzzles() : undefined}
           />
         </div>
       )}

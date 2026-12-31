@@ -221,6 +221,50 @@ export async function getOrCreateFriendInviteToken(profile: PublicUserProfile): 
 }
 
 /**
+ * Rotates the user's friend invite link: creates a fresh 128-bit token, updates `users_private/{uid}`,
+ * and deletes the previous `friendInvites/{oldToken}` doc so previously shared invite links stop working.
+ */
+export async function resetFriendInviteToken(profile: PublicUserProfile): Promise<string> {
+  if (!profile.handle || !HANDLE_REGEX.test(profile.handle)) {
+    throw new Error('Claim your @handle first before sharing an invite link.');
+  }
+
+  const privRef = doc(db, 'users_private', profile.uid);
+  const now = Date.now();
+  const privSnap = await getDoc(privRef);
+  const oldToken = privSnap.exists()
+    ? (privSnap.data() as { inviteToken?: string }).inviteToken
+    : undefined;
+
+  const nextToken = generateSnapId();
+  const inviteDoc: FriendInviteDoc = {
+    token: nextToken,
+    ownerId: profile.uid,
+    ownerName: profile.displayName,
+    ownerHandle: profile.handle,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(doc(db, 'friendInvites', nextToken), inviteDoc);
+  await setDoc(privRef, {
+    uid: profile.uid,
+    inviteToken: nextToken,
+    updatedAt: now,
+  });
+
+  if (oldToken && oldToken !== nextToken && INVITE_TOKEN_REGEX.test(oldToken)) {
+    try {
+      await deleteDoc(doc(db, 'friendInvites', oldToken));
+    } catch {
+      // Non-fatal if old token doc was already deleted
+    }
+  }
+
+  return nextToken;
+}
+
+/**
  * Fetches a friend invite capability document by its exact 128-bit token (requires sign-in).
  */
 export async function fetchFriendInviteByToken(token: string): Promise<FriendInviteDoc | null> {

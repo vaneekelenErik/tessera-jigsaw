@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowLeft,
   Camera,
   Check,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   Grid3x3,
   ImagePlus,
   Layers,
+  LayoutGrid,
   LogIn,
   Mail,
   Play,
@@ -24,6 +26,7 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../i18n/I18nContext';
@@ -41,6 +44,7 @@ import type {
   PendingFriendInvite,
   PublicUserProfile,
   SnapReplyTarget,
+  SolvedSnapRecord,
 } from '../types/social';
 import { computeAspectGrid } from '../engine/grid';
 import {
@@ -53,9 +57,13 @@ import {
 import { getFriendPeerInfo } from '../storage/friends';
 import { formatDuration } from './CompletionModal';
 import type { AuthAlertState, AuthScreenMode } from './AuthScreen';
+import { FriendsView } from './FriendsView';
 import { ProfileMenu } from './ProfileMenu';
 import { SendSnapModal } from './SendSnapModal';
 import { SocialInboxView } from './SocialInboxView';
+
+export type StudioTab = 'create' | 'inbox' | 'puzzles' | 'friends';
+type PuzzlesFilter = 'in_progress' | 'completed' | 'snaps';
 
 const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
 
@@ -121,13 +129,15 @@ interface StudioViewProps {
   friendships: FriendshipRecord[];
   receivedSnaps: MysterySnapDoc[];
   sentSnaps: MysterySnapDoc[];
+  solvedSnaps: SolvedSnapRecord[];
   pendingInvite?: PendingFriendInvite | null;
   pendingInviteBusy?: boolean;
   onAcceptPendingInvite?: () => void;
   onDeclinePendingInvite?: () => void;
   replyTarget?: SnapReplyTarget | null;
   onClearReplyTarget?: () => void;
-  initialTab?: 'create' | 'inbox' | 'library';
+  activeTab: StudioTab;
+  onTabChange: (tab: StudioTab) => void;
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
   onProfileUpdated: (next: PublicUserProfile) => void;
@@ -138,6 +148,7 @@ interface StudioViewProps {
   onStartNewPuzzle: (config: NewPuzzleLaunchConfig) => void;
   onResumePuzzle: (puzzleId: string) => void;
   onDeletePuzzle: (puzzleId: string) => void;
+  onDeleteSolvedSnap: (snapId: string) => void;
 }
 
 export function StudioView({
@@ -150,13 +161,15 @@ export function StudioView({
   friendships,
   receivedSnaps,
   sentSnaps,
+  solvedSnaps,
   pendingInvite,
   pendingInviteBusy = false,
   onAcceptPendingInvite,
   onDeclinePendingInvite,
   replyTarget,
   onClearReplyTarget,
-  initialTab = 'create',
+  activeTab,
+  onTabChange,
   isBusy,
   progressInfo,
   onProfileUpdated,
@@ -167,16 +180,21 @@ export function StudioView({
   onStartNewPuzzle,
   onResumePuzzle,
   onDeletePuzzle,
+  onDeleteSolvedSnap,
 }: StudioViewProps) {
   const { t, localizeError } = useI18n();
-  const [activeTab, setActiveTab] = useState<'create' | 'inbox' | 'library'>(initialTab);
+  const [puzzlesFilter, setPuzzlesFilter] = useState<PuzzlesFilter>('in_progress');
+  const [selectedFriendUid, setSelectedFriendUid] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [ingestingLabel, setIngestingLabel] = useState<string | null>(null);
 
+  // Clear friend drill-down when leaving Friends tab
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    if (activeTab !== 'friends' && selectedFriendUid) {
+      setSelectedFriendUid(null);
+    }
+  }, [activeTab, selectedFriendUid]);
 
   // Selected source image state
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
@@ -418,6 +436,13 @@ export function StudioView({
     setSendSnapOpen(true);
   };
 
+  const solvedSnapIds = useMemo(() => new Set(solvedSnaps.map((s) => s.snapId)), [solvedSnaps]);
+
+  const unopenedReceivedSnaps = useMemo(
+    () => receivedSnaps.filter((snap) => !solvedSnapIds.has(snap.id)),
+    [receivedSnaps, solvedSnapIds]
+  );
+
   const pendingFriendRequestCount = useMemo(() => {
     if (!user) return 0;
     return friendships.filter(
@@ -425,8 +450,46 @@ export function StudioView({
     ).length;
   }, [friendships, user]);
 
-  const inboxBadgeCount =
-    receivedSnaps.length + pendingFriendRequestCount + (pendingInvite ? 1 : 0);
+  // Actionable-only badges: never badge Create or Puzzles!
+  const inboxBadgeCount = unopenedReceivedSnaps.length;
+  const friendsBadgeCount = pendingFriendRequestCount + (pendingInvite ? 1 : 0);
+
+  const selectedFriendName = useMemo(() => {
+    if (!selectedFriendUid || !user) return null;
+    for (const f of friendships) {
+      if (f.status !== 'accepted') continue;
+      const peer = getFriendPeerInfo(f, user.uid);
+      if (peer.uid === selectedFriendUid) return peer.displayName;
+    }
+    return null;
+  }, [friendships, selectedFriendUid, user]);
+
+  const inProgressPuzzles = useMemo(() => library.filter((e) => !e.completed), [library]);
+  const completedPuzzles = useMemo(() => library.filter((e) => e.completed), [library]);
+
+  const handleSelectNavTab = (tab: StudioTab) => {
+    if (tab === 'friends' && activeTab === 'friends' && selectedFriendUid) {
+      setSelectedFriendUid(null);
+      return;
+    }
+    onTabChange(tab);
+  };
+
+  const handleOpenFriendSnapComposer = (friendUid: string) => {
+    if (!user) return;
+    const found = friendships
+      .filter((f) => f.status === 'accepted')
+      .map((f) => getFriendPeerInfo(f, user.uid))
+      .find((peer) => peer.uid === friendUid);
+    setSendSnapBlob(null);
+    setDirectFriendTarget(
+      found
+        ? { uid: found.uid, name: found.displayName, handle: found.handle }
+        : { uid: friendUid, name: t('common.friend'), handle: '' }
+    );
+    setIsReplyModalFlow(false);
+    setSendSnapOpen(true);
+  };
 
   const edgeSummaryLabel =
     edgeDetection === 'corners_and_edges'
@@ -441,11 +504,23 @@ export function StudioView({
         ? t('studio.matSummaryMid')
         : t('studio.matSummaryLight');
 
+  const mobileHeaderTitle =
+    activeTab === 'inbox'
+      ? t('nav.inbox')
+      : activeTab === 'puzzles'
+        ? t('nav.puzzles')
+        : activeTab === 'friends'
+          ? t('nav.friends')
+          : null;
+
   return (
     <div className="studio-page">
-      {/* Top Editorial Header */}
+      {/* Responsive Top Header: Desktop 4-tab bar / Mobile compact 52px contextual bar */}
       <header className="studio-header">
-        <div className="studio-brand">
+        {/* Desktop Brand (always visible >= 768px; on mobile shown on Create tab) */}
+        <div
+          className={`studio-brand${activeTab !== 'create' ? ' hide-mobile-brand' : ''}`}
+        >
           <div className="studio-logo-mark" aria-hidden="true">
             <Grid3x3 size={20} />
           </div>
@@ -455,13 +530,37 @@ export function StudioView({
           </div>
         </div>
 
+        {/* Mobile Contextual Header Left (< 768px on Inbox, Puzzles, Friends, or Friend Detail) */}
+        {activeTab === 'friends' && selectedFriendName ? (
+          <div className="mobile-context-left">
+            <button
+              type="button"
+              id="btn-mobile-back-friends"
+              className="mobile-back-btn"
+              onClick={() => setSelectedFriendUid(null)}
+            >
+              <ArrowLeft size={18} />
+              <span>{t('friends.detailBack')}</span>
+            </button>
+            <span className="mobile-context-sep" aria-hidden="true">
+              /
+            </span>
+            <h1 className="mobile-context-title is-sub">{selectedFriendName}</h1>
+          </div>
+        ) : mobileHeaderTitle ? (
+          <div className="mobile-context-left">
+            <h1 className="mobile-context-title">{mobileHeaderTitle}</h1>
+          </div>
+        ) : null}
+
         <div className="studio-header-right">
-          <nav className="studio-nav studio-nav-three" aria-label={t('nav.studioSectionsAria')}>
+          {/* Desktop 4-Tab Pill Navigation (>= 768px) */}
+          <nav className="studio-nav studio-nav-four" aria-label={t('nav.studioSectionsAria')}>
             <button
               type="button"
               id="tab-create-puzzle"
               className={`studio-nav-btn${activeTab === 'create' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('create')}
+              onClick={() => handleSelectNavTab('create')}
             >
               <ImagePlus size={16} />
               <span>{t('nav.create')}</span>
@@ -470,7 +569,7 @@ export function StudioView({
               type="button"
               id="tab-social-inbox"
               className={`studio-nav-btn${activeTab === 'inbox' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('inbox')}
+              onClick={() => handleSelectNavTab('inbox')}
             >
               <Mail size={16} />
               <span>{t('nav.inbox')}</span>
@@ -479,12 +578,23 @@ export function StudioView({
             <button
               type="button"
               id="tab-my-puzzles"
-              className={`studio-nav-btn${activeTab === 'library' ? ' is-active' : ''}`}
-              onClick={() => setActiveTab('library')}
+              className={`studio-nav-btn${activeTab === 'puzzles' ? ' is-active' : ''}`}
+              onClick={() => handleSelectNavTab('puzzles')}
             >
-              <FolderOpen size={16} />
-              <span>{t('nav.saved')}</span>
-              {library.length > 0 && <span className="nav-count-badge">{library.length}</span>}
+              <LayoutGrid size={16} />
+              <span>{t('nav.puzzles')}</span>
+            </button>
+            <button
+              type="button"
+              id="tab-friends"
+              className={`studio-nav-btn${activeTab === 'friends' ? ' is-active' : ''}`}
+              onClick={() => handleSelectNavTab('friends')}
+            >
+              <Users size={16} />
+              <span>{t('nav.friends')}</span>
+              {friendsBadgeCount > 0 && (
+                <span className="nav-count-badge">{friendsBadgeCount}</span>
+              )}
             </button>
           </nav>
 
@@ -498,7 +608,6 @@ export function StudioView({
               variant="studio"
               onOpenAuth={onOpenAuth}
               onSignOut={onSignOut}
-              onOpenLibrary={user ? () => setActiveTab('library') : undefined}
             />
           )}
         </div>
@@ -992,40 +1101,107 @@ export function StudioView({
           <SocialInboxView
             user={user}
             profile={profile}
-            friendships={friendships}
-            receivedSnaps={receivedSnaps}
+            receivedSnaps={unopenedReceivedSnaps}
             sentSnaps={sentSnaps}
+            solvedSnapsCount={solvedSnaps.length}
+            onOpenSnap={onOpenSnap}
+            onGoToCreate={() => onTabChange('create')}
+            onGoToSolvedSnaps={() => {
+              setPuzzlesFilter('snaps');
+              onTabChange('puzzles');
+            }}
+            onOpenAuth={onOpenAuth}
+          />
+        ) : activeTab === 'friends' ? (
+          <FriendsView
+            user={user}
+            profile={profile}
+            friendships={friendships}
+            receivedSnaps={unopenedReceivedSnaps}
+            sentSnaps={sentSnaps}
+            solvedSnaps={solvedSnaps}
             pendingInvite={pendingInvite}
             pendingInviteBusy={pendingInviteBusy}
+            selectedFriendUid={selectedFriendUid}
+            onSelectFriendUid={setSelectedFriendUid}
             onAcceptPendingInvite={onAcceptPendingInvite}
             onDeclinePendingInvite={onDeclinePendingInvite}
             onProfileUpdated={onProfileUpdated}
             onOpenSnap={onOpenSnap}
-            onComposeSnapToFriend={(friend) => {
-              setSendSnapBlob(null);
-              setDirectFriendTarget(friend);
-              setIsReplyModalFlow(false);
-              setSendSnapOpen(true);
-            }}
+            onComposeSnapToFriend={handleOpenFriendSnapComposer}
             onOpenAuth={onOpenAuth}
           />
         ) : (
-          /* My Puzzles Library View */
+          /* Unified Puzzles Archive: In Progress | Completed | Solved Snaps */
           <section className="library-section" aria-label={t('library.aria')}>
-            <div className="library-header">
-              <div>
-                <h2>{t('library.title')}</h2>
-                <p>{user ? t('library.subSignedIn') : t('library.subGuest')}</p>
+            {user && (
+              <div className="library-header">
+                <div>
+                  <h2 className="hide-mobile-heading">{t('puzzles.title')}</h2>
+                  <p>
+                    {puzzlesFilter === 'snaps'
+                      ? t('puzzles.snapsSub')
+                      : t('library.subSignedIn')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-primary-warm hide-mobile-create-btn"
+                  onClick={() => onTabChange('create')}
+                >
+                  <ImagePlus size={16} />
+                  <span>{t('library.createNew')}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn-primary-warm"
-                onClick={() => setActiveTab('create')}
+            )}
+
+            {user && (
+              <div
+                className="puzzles-filter-bar"
+                role="tablist"
+                aria-label={t('puzzles.filterAria')}
               >
-                <ImagePlus size={16} />
-                <span>{t('library.createNew')}</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  id="filter-puzzles-wip"
+                  role="tab"
+                  aria-selected={puzzlesFilter === 'in_progress'}
+                  className={`puzzles-filter-chip${puzzlesFilter === 'in_progress' ? ' is-active' : ''}`}
+                  onClick={() => setPuzzlesFilter('in_progress')}
+                >
+                  <span>{t('puzzles.filterInProgress')}</span>
+                  {inProgressPuzzles.length > 0 && (
+                    <span className="puzzles-chip-count mono-num">{inProgressPuzzles.length}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  id="filter-puzzles-completed"
+                  role="tab"
+                  aria-selected={puzzlesFilter === 'completed'}
+                  className={`puzzles-filter-chip${puzzlesFilter === 'completed' ? ' is-active' : ''}`}
+                  onClick={() => setPuzzlesFilter('completed')}
+                >
+                  <span>{t('puzzles.filterCompleted')}</span>
+                  {completedPuzzles.length > 0 && (
+                    <span className="puzzles-chip-count mono-num">{completedPuzzles.length}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  id="filter-puzzles-snaps"
+                  role="tab"
+                  aria-selected={puzzlesFilter === 'snaps'}
+                  className={`puzzles-filter-chip${puzzlesFilter === 'snaps' ? ' is-active' : ''}`}
+                  onClick={() => setPuzzlesFilter('snaps')}
+                >
+                  <span>{t('puzzles.filterSnaps')}</span>
+                  {solvedSnaps.length > 0 && (
+                    <span className="puzzles-chip-count mono-num">{solvedSnaps.length}</span>
+                  )}
+                </button>
+              </div>
+            )}
 
             {!user ? (
               <div className="library-empty">
@@ -1055,75 +1231,238 @@ export function StudioView({
                   </button>
                 </div>
               </div>
-            ) : library.length === 0 ? (
-              <div className="library-empty">
-                <FolderOpen size={30} />
-                <h3>{t('library.emptyHeading')}</h3>
-                <p>{t('library.emptySub')}</p>
-                <button
-                  type="button"
-                  className="btn-primary-warm"
-                  onClick={() => setActiveTab('create')}
-                >
-                  {t('library.startFirstBtn')}
-                </button>
-              </div>
+            ) : puzzlesFilter === 'snaps' ? (
+              solvedSnaps.length === 0 ? (
+                <div className="library-empty">
+                  <Sparkles size={30} />
+                  <h3>{t('puzzles.snapsEmptyHeading')}</h3>
+                  <p>{t('puzzles.snapsEmptySub')}</p>
+                  <button
+                    type="button"
+                    className="btn-primary-warm"
+                    onClick={() => onTabChange('inbox')}
+                  >
+                    {t('nav.inbox')}
+                  </button>
+                </div>
+              ) : (
+                <div className="library-grid">
+                  {solvedSnaps.map((rec) => (
+                    <article key={rec.snapId} className="library-card is-solved-snap">
+                      <div className="library-card-media">
+                        {rec.thumbnailDataUrl ? (
+                          <img src={rec.thumbnailDataUrl} alt={rec.senderName} />
+                        ) : (
+                          <div className="solved-snap-placeholder">
+                            <Sparkles size={26} />
+                          </div>
+                        )}
+                        <span className="library-status-pill is-done">
+                          {rec.reactionEmoji ? `${rec.reactionEmoji} ` : ''}
+                          {t('library.completed')}
+                        </span>
+                      </div>
+                      <div className="library-card-body">
+                        <span className="solved-snap-eyebrow">
+                          {t('puzzles.fromSender', { name: rec.senderName })}
+                        </span>
+                        <h3>{rec.teaserHint || t('app.mysteryTitle', { name: rec.senderName })}</h3>
+                        {rec.secretCaption && (
+                          <p className="solved-snap-caption">“{rec.secretCaption}”</p>
+                        )}
+                        <div className="library-card-meta mono-num">
+                          <span>
+                            {rec.pieceCount} {t('common.pcsShort')}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-icon-meta">
+                            <Clock size={12} /> {formatDuration(rec.elapsedSeconds)}
+                          </span>
+                        </div>
+                        <div className="library-card-actions">
+                          <button
+                            type="button"
+                            className="btn-primary-warm btn-resume"
+                            onClick={() => {
+                              setSendSnapBlob(null);
+                              setDirectFriendTarget({
+                                uid: rec.senderId,
+                                name: rec.senderName,
+                                handle: rec.senderHandle,
+                              });
+                              setIsReplyModalFlow(true);
+                              setSendSnapOpen(true);
+                            }}
+                          >
+                            <Send size={14} />
+                            <span>{t('completion.sendOneBack')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icon-danger"
+                            onClick={() => onDeleteSolvedSnap(rec.snapId)}
+                            title={t('common.delete')}
+                            aria-label={t('puzzles.deleteSolvedAria', { name: rec.senderName })}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )
             ) : (
-              <div className="library-grid">
-                {library.map((entry) => (
-                  <article key={entry.id} className="library-card">
-                    <div className="library-card-media">
-                      {entry.thumbnailUrl && (
-                        <img src={entry.thumbnailUrl} alt={entry.title} />
-                      )}
-                      <span className={`library-status-pill${entry.completed ? ' is-done' : ''}`}>
-                        {entry.completed ? t('library.completed') : `${entry.progressPercent}%`}
-                      </span>
+              (() => {
+                const visibleList =
+                  puzzlesFilter === 'completed' ? completedPuzzles : inProgressPuzzles;
+                if (visibleList.length === 0) {
+                  return (
+                    <div className="library-empty">
+                      <FolderOpen size={30} />
+                      <h3>
+                        {puzzlesFilter === 'completed'
+                          ? t('puzzles.completedEmptyHeading')
+                          : t('puzzles.inProgressEmptyHeading')}
+                      </h3>
+                      <p>
+                        {puzzlesFilter === 'completed'
+                          ? t('puzzles.completedEmptySub')
+                          : t('puzzles.inProgressEmptySub')}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-primary-warm"
+                        onClick={() => onTabChange('create')}
+                      >
+                        {t('library.startFirstBtn')}
+                      </button>
                     </div>
-                    <div className="library-card-body">
-                      <h3>{entry.title}</h3>
-                      <div className="library-card-meta mono-num">
-                        <span>
-                          {entry.totalPieces} {t('common.pcsShort')} ({entry.cols}×{entry.rows})
-                        </span>
-                        <span>·</span>
-                        <span className="inline-icon-meta">
-                          <Clock size={12} /> {formatDuration(entry.elapsedSeconds)}
-                        </span>
-                      </div>
-                      <div className="library-progress-track" aria-hidden="true">
-                        <div
-                          className="library-progress-fill"
-                          style={{ width: `${entry.progressPercent}%` }}
-                        />
-                      </div>
-                      <div className="library-card-actions">
-                        <button
-                          type="button"
-                          className="btn-primary-warm btn-resume"
-                          onClick={() => onResumePuzzle(entry.id)}
-                        >
-                          <Play size={14} />
-                          <span>{entry.completed ? t('library.view') : t('library.resume')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-icon-danger"
-                          onClick={() => onDeletePuzzle(entry.id)}
-                          title={t('library.deleteTitle')}
-                          aria-label={t('library.deleteAria', { title: entry.title })}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
+                  );
+                }
+                return (
+                  <div className="library-grid">
+                    {visibleList.map((entry) => (
+                      <article key={entry.id} className="library-card">
+                        <div className="library-card-media">
+                          {entry.thumbnailUrl && (
+                            <img src={entry.thumbnailUrl} alt={entry.title} />
+                          )}
+                          <span className={`library-status-pill${entry.completed ? ' is-done' : ''}`}>
+                            {entry.completed ? t('library.completed') : `${entry.progressPercent}%`}
+                          </span>
+                        </div>
+                        <div className="library-card-body">
+                          <h3>{entry.title}</h3>
+                          <div className="library-card-meta mono-num">
+                            <span>
+                              {entry.totalPieces} {t('common.pcsShort')} ({entry.cols}×{entry.rows})
+                            </span>
+                            <span>·</span>
+                            <span className="inline-icon-meta">
+                              <Clock size={12} /> {formatDuration(entry.elapsedSeconds)}
+                            </span>
+                          </div>
+                          <div className="library-progress-track" aria-hidden="true">
+                            <div
+                              className="library-progress-fill"
+                              style={{ width: `${entry.progressPercent}%` }}
+                            />
+                          </div>
+                          <div className="library-card-actions">
+                            <button
+                              type="button"
+                              className="btn-primary-warm btn-resume"
+                              onClick={() => onResumePuzzle(entry.id)}
+                            >
+                              <Play size={14} />
+                              <span>{entry.completed ? t('library.view') : t('library.resume')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon-danger"
+                              onClick={() => onDeletePuzzle(entry.id)}
+                              title={t('library.deleteTitle')}
+                              aria-label={t('library.deleteAria', { title: entry.title })}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                );
+              })()
             )}
           </section>
         )}
       </main>
+
+      {/* Mobile Sticky 4-Tab Bottom Navigation (< 768px only) */}
+      <nav
+        className="mobile-bottom-nav"
+        id="mobile-bottom-nav"
+        aria-label={t('nav.studioSectionsAria')}
+      >
+        <button
+          type="button"
+          id="mob-tab-create"
+          className={`mobile-nav-item${activeTab === 'create' ? ' is-active' : ''}`}
+          onClick={() => handleSelectNavTab('create')}
+        >
+          <span className="mobile-nav-icon-wrap">
+            <ImagePlus size={20} />
+          </span>
+          <span className="mobile-nav-label">{t('nav.create')}</span>
+        </button>
+
+        <button
+          type="button"
+          id="mob-tab-inbox"
+          className={`mobile-nav-item${activeTab === 'inbox' ? ' is-active' : ''}`}
+          onClick={() => handleSelectNavTab('inbox')}
+        >
+          <span className="mobile-nav-icon-wrap">
+            <Mail size={20} />
+            {inboxBadgeCount > 0 && (
+              <span className="mobile-nav-badge mono-num">
+                {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
+              </span>
+            )}
+          </span>
+          <span className="mobile-nav-label">{t('nav.inbox')}</span>
+        </button>
+
+        <button
+          type="button"
+          id="mob-tab-puzzles"
+          className={`mobile-nav-item${activeTab === 'puzzles' ? ' is-active' : ''}`}
+          onClick={() => handleSelectNavTab('puzzles')}
+        >
+          <span className="mobile-nav-icon-wrap">
+            <LayoutGrid size={20} />
+          </span>
+          <span className="mobile-nav-label">{t('nav.puzzles')}</span>
+        </button>
+
+        <button
+          type="button"
+          id="mob-tab-friends"
+          className={`mobile-nav-item${activeTab === 'friends' ? ' is-active' : ''}`}
+          onClick={() => handleSelectNavTab('friends')}
+        >
+          <span className="mobile-nav-icon-wrap">
+            <Users size={20} />
+            {friendsBadgeCount > 0 && (
+              <span className="mobile-nav-badge mono-num">
+                {friendsBadgeCount > 9 ? '9+' : friendsBadgeCount}
+              </span>
+            )}
+          </span>
+          <span className="mobile-nav-label">{t('nav.friends')}</span>
+        </button>
+      </nav>
 
       {/* Send Mystery Snap Modal (supports Studio photo OR direct Reply / Friend Snap flow) */}
       <SendSnapModal
@@ -1137,6 +1476,8 @@ export function StudioView({
         friendships={friendships}
         replyTarget={directFriendTarget}
         isReplyFlow={isReplyModalFlow}
+        initialPieceCount={sendSnapBlob ? targetPieces : undefined}
+        initialRotationEnabled={sendSnapBlob ? rotationEnabled : undefined}
         onProfileUpdated={onProfileUpdated}
         onClose={() => {
           setSendSnapOpen(false);
@@ -1144,7 +1485,7 @@ export function StudioView({
           setIsReplyModalFlow(false);
           onClearReplyTarget?.();
         }}
-        onOpenFriendsTab={() => setActiveTab('inbox')}
+        onOpenFriendsTab={() => onTabChange('friends')}
       />
 
       {/* Non-blocking Web Worker Slicing / Loading Overlay */}

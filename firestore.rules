@@ -43,8 +43,14 @@ rules_version = '2';
 //   snapId (== docId), senderId, visibility, recipientIds, isEncrypted, secretCaption ('' when encrypted),
 //   mimeType, imageBytes (16..920000), width, height, createdAt
 //
+// Collection `users_private` (ID: Firebase Auth UID) -> owner-only private account data (`inviteToken`, `updatedAt`)
+// Subcollection `users_private/{userId}/solvedSnaps/{snapId}` -> personal archive of Mystery Snaps solved by this user:
+//   snapId (== docId, 16..64), solverId (== userId), senderId, senderName, senderHandle, visibility,
+//   pieceCount, elapsedSeconds, reactionEmoji, teaserHint, secretCaption, thumbnailDataUrl (<= 150 KB),
+//   solvedAt (>= createdAt), createdAt (immutable)
+//
 // Access Matrix:
-// `puzzles`, `puzzlePhotos` -> owner only
+// `puzzles`, `puzzlePhotos`, `users_private`, `users_private/{userId}/solvedSnaps` -> owner only
 // `users_public` -> get: authenticated; list: denied; create/update/delete: owner only (handle ownership verified)
 // `handles` -> get: authenticated; list: denied; create/delete: owner only; update: denied
 // `friendships` -> get: participants (including non-existent pairId bound to caller UID); list/delete: participants;
@@ -308,6 +314,57 @@ service cloud.firestore {
         && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.inviteToken is string && data.inviteToken.matches('^[A-Za-z0-9_-]{16,64}$')
         && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidSolvedSnap(data, userId, snapId) {
+      return data.keys().hasAll([
+          'snapId',
+          'solverId',
+          'senderId',
+          'senderName',
+          'senderHandle',
+          'visibility',
+          'pieceCount',
+          'elapsedSeconds',
+          'reactionEmoji',
+          'teaserHint',
+          'secretCaption',
+          'thumbnailDataUrl',
+          'solvedAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'snapId',
+          'solverId',
+          'senderId',
+          'senderName',
+          'senderHandle',
+          'visibility',
+          'pieceCount',
+          'elapsedSeconds',
+          'reactionEmoji',
+          'teaserHint',
+          'secretCaption',
+          'thumbnailDataUrl',
+          'solvedAt',
+          'createdAt'
+        ])
+        && snapId.matches('^[A-Za-z0-9_-]{16,64}$')
+        && data.snapId is string && data.snapId == snapId
+        && data.solverId is string && data.solverId == userId
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.senderHandle is string && (data.senderHandle == '' || isValidHandleString(data.senderHandle))
+        && data.visibility is string && data.visibility in ['friends_only', 'invite_link', 'passcode_link', 'public_link']
+        && data.pieceCount is int && data.pieceCount >= 4 && data.pieceCount <= 1200
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 315360000
+        && data.reactionEmoji is string && data.reactionEmoji.size() <= 12
+        && data.teaserHint is string && data.teaserHint.size() <= 160
+        && data.secretCaption is string && data.secretCaption.size() <= 240
+        && data.thumbnailDataUrl is string
+        && (data.thumbnailDataUrl == '' || isValidImageDataUrl(data.thumbnailDataUrl, 150000))
+        && data.createdAt is int && data.createdAt > 0
+        && data.solvedAt is int && data.solvedAt >= data.createdAt;
     }
 
     function isValidFriendInvite(data, tokenId) {
@@ -759,6 +816,33 @@ service cloud.firestore {
         && isValidUserPrivate(request.resource.data, userId);
 
       allow delete: if isAuthenticated() && request.auth.uid == userId;
+
+      match /solvedSnaps/{snapId} {
+        allow get, list: if isAuthenticated() && request.auth.uid == userId;
+
+        allow create: if isAuthenticated()
+          && request.auth.uid == userId
+          && isValidSolvedSnap(request.resource.data, userId, snapId);
+
+        allow update: if isAuthenticated()
+          && request.auth.uid == userId
+          && resource.data.solverId == userId
+          && areImmutableFieldsUnchanged(['snapId', 'solverId', 'senderId', 'visibility', 'createdAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'senderName',
+            'senderHandle',
+            'pieceCount',
+            'elapsedSeconds',
+            'reactionEmoji',
+            'teaserHint',
+            'secretCaption',
+            'thumbnailDataUrl',
+            'solvedAt'
+          ])
+          && isValidSolvedSnap(request.resource.data, userId, snapId);
+
+        allow delete: if isAuthenticated() && request.auth.uid == userId;
+      }
     }
 
     match /friendInvites/{tokenId} {

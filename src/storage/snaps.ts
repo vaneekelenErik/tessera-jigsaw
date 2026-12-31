@@ -28,6 +28,7 @@ import {
   type SnapAttemptRecord,
   type SnapExpiryOption,
   type SnapVisibility,
+  type SolvedSnapRecord,
 } from '../types/social';
 
 export interface CreateMysterySnapInput {
@@ -533,6 +534,156 @@ export function subscribeSnapAttempts(
     (err) => {
       try {
         handleFirestoreError(err, OperationType.LIST, `snaps/${snapId}/attempts`);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+/**
+ * Generates a small (< 60 KB) revealed JPEG/WebP thumbnail data URL for the user's personal
+ * `users_private/{uid}/solvedSnaps/{snapId}` archive after solving a Mystery Snap.
+ */
+export async function createSolvedSnapThumbnail(imageBlob: Blob): Promise<string> {
+  if (typeof document === 'undefined') return '';
+  try {
+    const bitmap = await createImageBitmap(imageBlob);
+    try {
+      const maxDim = 360;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(32, Math.round(bitmap.width * scale));
+      const h = Math.max(32, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      canvas.width = 0;
+      canvas.height = 0;
+      return dataUrl.length <= 145_000 ? dataUrl : '';
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Records or updates a solved Mystery Snap in the user's private solved archive so it moves
+ * out of Inbox -> Received and appears in Puzzles -> Snaps.
+ */
+export async function saveSolvedSnapRecord(params: {
+  solverId: string;
+  snap: MysterySnapDoc;
+  unlockedCaption: string;
+  elapsedSeconds: number;
+  reactionEmoji?: string;
+  thumbnailDataUrl?: string;
+}): Promise<SolvedSnapRecord> {
+  const ref = doc(db, 'users_private', params.solverId, 'solvedSnaps', params.snap.id);
+  const now = Date.now();
+  const cleanName = params.snap.senderName.trim().slice(0, 60) || 'Friend';
+  const cleanHandle = (params.snap.senderHandle || '').trim().toLowerCase().slice(0, 24);
+  const cleanEmoji = (params.reactionEmoji ?? '').trim().slice(0, 12);
+  const cleanTeaser = (params.snap.teaserHint || '').trim().slice(0, 160);
+  const cleanCaption = (params.unlockedCaption || '').trim().slice(0, 240);
+  const cleanThumb =
+    params.thumbnailDataUrl && params.thumbnailDataUrl.length <= 145_000
+      ? params.thumbnailDataUrl
+      : '';
+  const elapsed = Math.max(0, Math.min(315_360_000, Math.round(params.elapsedSeconds)));
+
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    const prev = existing.data() as SolvedSnapRecord;
+    const next: SolvedSnapRecord = {
+      ...prev,
+      senderName: cleanName,
+      senderHandle: cleanHandle,
+      pieceCount: params.snap.pieceCount,
+      elapsedSeconds: Math.min(prev.elapsedSeconds, elapsed),
+      reactionEmoji: cleanEmoji || prev.reactionEmoji,
+      teaserHint: cleanTeaser || prev.teaserHint,
+      secretCaption: cleanCaption || prev.secretCaption,
+      thumbnailDataUrl: cleanThumb || prev.thumbnailDataUrl,
+      solvedAt: Math.max(now, prev.createdAt || now),
+    };
+    await updateDoc(ref, {
+      senderName: next.senderName,
+      senderHandle: next.senderHandle,
+      pieceCount: next.pieceCount,
+      elapsedSeconds: next.elapsedSeconds,
+      reactionEmoji: next.reactionEmoji,
+      teaserHint: next.teaserHint,
+      secretCaption: next.secretCaption,
+      thumbnailDataUrl: next.thumbnailDataUrl,
+      solvedAt: next.solvedAt,
+    });
+    return next;
+  }
+
+  const created: SolvedSnapRecord = {
+    snapId: params.snap.id,
+    solverId: params.solverId,
+    senderId: params.snap.senderId,
+    senderName: cleanName,
+    senderHandle: cleanHandle,
+    visibility: params.snap.visibility,
+    pieceCount: params.snap.pieceCount,
+    elapsedSeconds: elapsed,
+    reactionEmoji: cleanEmoji,
+    teaserHint: cleanTeaser,
+    secretCaption: cleanCaption,
+    thumbnailDataUrl: cleanThumb,
+    solvedAt: now,
+    createdAt: now,
+  };
+  await setDoc(ref, created);
+  return created;
+}
+
+export async function updateSolvedSnapReaction(
+  solverId: string,
+  snapId: string,
+  reactionEmoji: string
+): Promise<void> {
+  const ref = doc(db, 'users_private', solverId, 'solvedSnaps', snapId);
+  const existing = await getDoc(ref);
+  if (!existing.exists()) return;
+  const prev = existing.data() as SolvedSnapRecord;
+  await updateDoc(ref, {
+    reactionEmoji: reactionEmoji.trim().slice(0, 12),
+    solvedAt: Math.max(Date.now(), prev.createdAt || 0),
+  });
+}
+
+export async function deleteSolvedSnapRecord(solverId: string, snapId: string): Promise<void> {
+  await deleteDoc(doc(db, 'users_private', solverId, 'solvedSnaps', snapId));
+}
+
+export function subscribeSolvedSnaps(
+  uid: string,
+  onUpdate: (records: SolvedSnapRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'users_private', uid, 'solvedSnaps'),
+    (snapshot) => {
+      const list: SolvedSnapRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as SolvedSnapRecord;
+        if (data) list.push(data);
+      });
+      list.sort((a, b) => b.solvedAt - a.solvedAt);
+      onUpdate(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, `users_private/${uid}/solvedSnaps`);
       } catch (wrapped) {
         if (onError && wrapped instanceof Error) onError(wrapped);
       }

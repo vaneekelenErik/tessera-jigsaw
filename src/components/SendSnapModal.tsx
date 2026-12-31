@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   AtSign,
   Camera,
   Check,
@@ -9,6 +10,7 @@ import {
   EyeOff,
   Globe,
   KeyRound,
+  Link2,
   Lock,
   Send,
   Share2,
@@ -45,6 +47,8 @@ interface SendSnapModalProps {
   initialRecipientUid?: string | null;
   replyTarget?: SnapReplyTarget | null;
   isReplyFlow?: boolean;
+  initialPieceCount?: number;
+  initialRotationEnabled?: boolean;
   onProfileUpdated?: (next: PublicUserProfile) => void;
   onClose: () => void;
   onOpenFriendsTab: () => void;
@@ -59,6 +63,20 @@ const SNAP_PIECE_PRESETS: ReadonlyArray<{ count: number; label: string; tagKey: 
   { count: 50, label: '50', tagKey: 'sendSnap.sizePreset50' },
 ];
 
+function pickClosestSnapPreset(count?: number): number {
+  if (!count || count > 50) return 9;
+  let best = 9;
+  let minDiff = Infinity;
+  for (const p of SNAP_PIECE_PRESETS) {
+    const diff = Math.abs(p.count - count);
+    if (diff < minDiff) {
+      minDiff = diff;
+      best = p.count;
+    }
+  }
+  return best;
+}
+
 export function SendSnapModal({
   isOpen,
   user,
@@ -71,6 +89,8 @@ export function SendSnapModal({
   initialRecipientUid,
   replyTarget,
   isReplyFlow = false,
+  initialPieceCount,
+  initialRotationEnabled,
   onProfileUpdated,
   onClose,
   onOpenFriendsTab,
@@ -94,15 +114,15 @@ export function SendSnapModal({
       ? 'friends_only'
       : acceptedFriends.length > 0 && !replyTarget
         ? 'friends_only'
-        : !replyTarget && senderProfile?.handle
-          ? 'invite_link'
-          : 'passcode_link'
+        : 'passcode_link'
   );
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>(
     targetIsAcceptedFriend && targetUid ? [targetUid] : []
   );
-  const [targetPieces, setTargetPieces] = useState<number>(9);
-  const [rotationEnabled, setRotationEnabled] = useState(false);
+  const [targetPieces, setTargetPieces] = useState<number>(() =>
+    pickClosestSnapPreset(initialPieceCount)
+  );
+  const [rotationEnabled, setRotationEnabled] = useState<boolean>(Boolean(initialRotationEnabled));
   const [allowBlurHint, setAllowBlurHint] = useState(false);
   const [teaserHint, setTeaserHint] = useState('');
   const [secretCaption, setSecretCaption] = useState('');
@@ -137,13 +157,19 @@ export function SendSnapModal({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Reset one-time skip flag when modal opens freshly
+  // Reset one-time skip flag and inherit studio piece/rotation defaults when modal opens freshly
   useEffect(() => {
     if (isOpen) {
       setHandleStepSkipped(false);
       setHandleClaimError(null);
+      if (initialPieceCount !== undefined) {
+        setTargetPieces(pickClosestSnapPreset(initialPieceCount));
+      }
+      if (initialRotationEnabled !== undefined) {
+        setRotationEnabled(initialRotationEnabled);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialPieceCount, initialRotationEnabled]);
 
   // Sync recipient & default privacy whenever target friend / modal open state changes
   useEffect(() => {
@@ -154,7 +180,10 @@ export function SendSnapModal({
     } else if (replyTarget) {
       setVisibility('passcode_link');
       setSelectedFriendUids([]);
+    } else if (acceptedFriends.length === 0 && visibility === 'friends_only') {
+      setVisibility('passcode_link');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, targetUid, targetIsAcceptedFriend, replyTarget]);
 
   // Clean up local preview object URL when changed or unmounted
@@ -596,58 +625,79 @@ export function SendSnapModal({
               </div>
             )}
 
-            {/* 1. Privacy & Access Control Selector */}
+            {/* 1. Privacy & Access Control Selector — Private vs Shareable Links */}
             <div className="snap-field-group">
               <span className="snap-field-label">{t('sendSnap.whoCanOpen')}</span>
-              <div className="snap-visibility-grid" role="radiogroup" aria-label={t('sendSnap.privacyAria')}>
-                <button
-                  type="button"
-                  id="btn-vis-friends"
-                  role="radio"
-                  aria-checked={visibility === 'friends_only'}
-                  className={`snap-vis-card${visibility === 'friends_only' ? ' is-active' : ''}`}
-                  onClick={() => setVisibility('friends_only')}
-                >
-                  <Users size={16} />
-                  <strong>{t('sendSnap.visFriendsTitle')}</strong>
-                  <span>{t('sendSnap.visFriendsSub')}</span>
-                </button>
-                <button
-                  type="button"
-                  id="btn-vis-invite"
-                  role="radio"
-                  aria-checked={visibility === 'invite_link'}
-                  className={`snap-vis-card${visibility === 'invite_link' ? ' is-active' : ''}`}
-                  onClick={() => setVisibility('invite_link')}
-                >
-                  <UserPlus size={16} />
-                  <strong>{t('sendSnap.visInviteTitle')}</strong>
-                  <span>{t('sendSnap.visInviteSub')}</span>
-                </button>
-                <button
-                  type="button"
-                  id="btn-vis-passcode"
-                  role="radio"
-                  aria-checked={visibility === 'passcode_link'}
-                  className={`snap-vis-card${visibility === 'passcode_link' ? ' is-active' : ''}`}
-                  onClick={() => setVisibility('passcode_link')}
-                >
-                  <KeyRound size={16} />
-                  <strong>{t('sendSnap.visPasscodeTitle')}</strong>
-                  <span>{t('sendSnap.visPasscodeSub')}</span>
-                </button>
-                <button
-                  type="button"
-                  id="btn-vis-public"
-                  role="radio"
-                  aria-checked={visibility === 'public_link'}
-                  className={`snap-vis-card${visibility === 'public_link' ? ' is-active' : ''}`}
-                  onClick={() => setVisibility('public_link')}
-                >
-                  <Globe size={16} />
-                  <strong>{t('sendSnap.visPublicTitle')}</strong>
-                  <span>{t('sendSnap.visPublicSub')}</span>
-                </button>
+              <div className="snap-vis-groups" role="radiogroup" aria-label={t('sendSnap.privacyAria')}>
+                <div className="snap-vis-group">
+                  <span className="snap-vis-group-eyebrow">
+                    <Lock size={11} />
+                    <span>{t('sendSnap.groupPrivate')}</span>
+                  </span>
+                  <div className="snap-visibility-grid">
+                    <button
+                      type="button"
+                      id="btn-vis-friends"
+                      role="radio"
+                      aria-checked={visibility === 'friends_only'}
+                      className={`snap-vis-card${visibility === 'friends_only' ? ' is-active' : ''}${acceptedFriends.length === 0 ? ' is-muted' : ''}`}
+                      onClick={() => setVisibility('friends_only')}
+                    >
+                      <Users size={16} />
+                      <strong>{t('sendSnap.visFriendsTitle')}</strong>
+                      <span>
+                        {acceptedFriends.length === 0
+                          ? t('sendSnap.visFriendsSubNoFriends')
+                          : t('sendSnap.visFriendsSub')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-vis-passcode"
+                      role="radio"
+                      aria-checked={visibility === 'passcode_link'}
+                      className={`snap-vis-card${visibility === 'passcode_link' ? ' is-active' : ''}`}
+                      onClick={() => setVisibility('passcode_link')}
+                    >
+                      <KeyRound size={16} />
+                      <strong>{t('sendSnap.visPasscodeTitle')}</strong>
+                      <span>{t('sendSnap.visPasscodeSub')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="snap-vis-group">
+                  <span className="snap-vis-group-eyebrow">
+                    <Link2 size={11} />
+                    <span>{t('sendSnap.groupShareable')}</span>
+                  </span>
+                  <div className="snap-visibility-grid">
+                    <button
+                      type="button"
+                      id="btn-vis-invite"
+                      role="radio"
+                      aria-checked={visibility === 'invite_link'}
+                      className={`snap-vis-card${visibility === 'invite_link' ? ' is-active' : ''}`}
+                      onClick={() => setVisibility('invite_link')}
+                    >
+                      <UserPlus size={16} />
+                      <strong>{t('sendSnap.visInviteTitle')}</strong>
+                      <span>{t('sendSnap.visInviteSub')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-vis-public"
+                      role="radio"
+                      aria-checked={visibility === 'public_link'}
+                      className={`snap-vis-card${visibility === 'public_link' ? ' is-active' : ''}`}
+                      onClick={() => setVisibility('public_link')}
+                    >
+                      <Globe size={16} />
+                      <strong>{t('sendSnap.visPublicTitle')}</strong>
+                      <span>{t('sendSnap.visPublicSub')}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -695,7 +745,7 @@ export function SendSnapModal({
             )}
 
             {visibility === 'invite_link' && (
-              <div className="snap-privacy-panel">
+              <div className="snap-privacy-panel snap-invite-stack">
                 {!senderProfile.handle ? (
                   <div className="snap-empty-friends">
                     <p>{t('sendSnap.inviteNeedHandle')}</p>
@@ -715,6 +765,10 @@ export function SendSnapModal({
                     <span>{t('sendSnap.inviteInfo', { handle: senderProfile.handle })}</span>
                   </div>
                 )}
+                <div className="snap-invite-privacy-warn" role="note">
+                  <AlertTriangle size={15} />
+                  <span>{t('sendSnap.inviteNotPrivateWarning')}</span>
+                </div>
               </div>
             )}
 

@@ -100,4 +100,21 @@ export interface SnapReplyTarget {
   handle: string;
 }
 
+export interface SolvedSnapRecord {
+  snapId: string;
+  solverId: string;
+  senderId: string;
+  senderName: string;
+  senderHandle: string;
+  visibility: SnapVisibility;
+  pieceCount: number;
+  elapsedSeconds: number;
+  reactionEmoji: string;
+  teaserHint: string;
+  secretCaption: string;
+  thumbnailDataUrl: string;
+  solvedAt: number;
+  createdAt: number;
+}
+
 export const SNAP_REACTION_EMOJIS = ['😂', '❤️', '🔥', '😮', '👏', '🥰'] as const;

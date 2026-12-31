@@ -13,6 +13,7 @@ import type {
   PendingFriendInvite,
   PublicUserProfile,
   SnapReplyTarget,
+  SolvedSnapRecord,
 } from './types/social';
 import { slicePuzzleInWorker } from './engine/workerClient';
 import { createInitialPuzzleState } from './engine/puzzleFactory';
@@ -39,20 +40,29 @@ import {
   subscribeFriendships,
 } from './storage/friends';
 import {
+  createSolvedSnapThumbnail,
+  deleteSolvedSnapRecord,
   fetchMysterySnapMeta,
   listSnapAttempts,
   recordSnapAttempt,
+  saveSolvedSnapRecord,
   subscribeReceivedSnaps,
   subscribeSentSnaps,
+  subscribeSolvedSnaps,
   unlockMysterySnapMedia,
   updateSnapReaction,
+  updateSolvedSnapReaction,
 } from './storage/snaps';
 import {
   AuthScreen,
   type AuthAlertState,
   type AuthScreenMode,
 } from './components/AuthScreen';
-import { StudioView, type NewPuzzleLaunchConfig } from './components/StudioView';
+import {
+  StudioView,
+  type NewPuzzleLaunchConfig,
+  type StudioTab,
+} from './components/StudioView';
 import { PuzzleWorkspace } from './components/PuzzleWorkspace';
 import { MysteryEnvelopeModal } from './components/MysteryEnvelopeModal';
 import { useI18n } from './i18n/I18nContext';
@@ -77,6 +87,26 @@ interface ActiveSession {
   mysteryBlob?: Blob;
 }
 
+function parseTabFromPathname(pathname: string): StudioTab {
+  if (/^\/inbox\/?$/i.test(pathname)) return 'inbox';
+  if (/^\/puzzles\/?$/i.test(pathname)) return 'puzzles';
+  if (/^\/friends\/?$/i.test(pathname)) return 'friends';
+  return 'create';
+}
+
+function tabToPathname(tab: StudioTab): string {
+  switch (tab) {
+    case 'inbox':
+      return '/inbox';
+    case 'puzzles':
+      return '/puzzles';
+    case 'friends':
+      return '/friends';
+    default:
+      return '/';
+  }
+}
+
 function parseRouteFromLocation(): {
   snapId: string | null;
   addHandle: string | null;
@@ -97,12 +127,11 @@ function parseRouteFromLocation(): {
   return { snapId: null, addHandle: null, inviteToken: null };
 }
 
-function clearRouteUrl() {
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.pathname !== '/' || window.location.search !== '')
-  ) {
-    window.history.replaceState({}, '', '/');
+function clearRouteUrl(targetTab?: StudioTab) {
+  if (typeof window === 'undefined') return;
+  const nextPath = targetTab ? tabToPathname(targetTab) : '/';
+  if (window.location.pathname !== nextPath || window.location.search !== '') {
+    window.history.replaceState({}, '', nextPath);
   }
 }
 
@@ -129,7 +158,10 @@ export function App() {
   const [friendships, setFriendships] = useState<FriendshipRecord[]>([]);
   const [receivedSnaps, setReceivedSnaps] = useState<MysterySnapDoc[]>([]);
   const [sentSnaps, setSentSnaps] = useState<MysterySnapDoc[]>([]);
-  const [studioInitialTab, setStudioInitialTab] = useState<'create' | 'inbox' | 'library'>('create');
+  const [solvedSnaps, setSolvedSnaps] = useState<SolvedSnapRecord[]>([]);
+  const [activeStudioTab, setActiveStudioTab] = useState<StudioTab>(() =>
+    typeof window !== 'undefined' ? parseTabFromPathname(window.location.pathname) : 'create'
+  );
   const [myMysteryReaction, setMyMysteryReaction] = useState<string>('');
   const [myMysteryReactionStatus, setMyMysteryReactionStatus] = useState<
     'idle' | 'saving' | 'saved' | 'error'
@@ -164,6 +196,30 @@ export function App() {
   const myMysteryReactionRef = useRef<string>('');
   const attemptWriteChainRef = useRef<Promise<void>>(Promise.resolve());
 
+  const handleTabChange = useCallback((nextTab: StudioTab) => {
+    setActiveStudioTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const current = window.location.pathname;
+      if (!current.startsWith('/s/') && !current.startsWith('/add/')) {
+        const targetPath = tabToPathname(nextTab);
+        if (current !== targetPath || window.location.search !== '') {
+          window.history.pushState({ tab: nextTab }, '', targetPath);
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const pathname = window.location.pathname;
+      if (!pathname.startsWith('/s/') && !pathname.startsWith('/add/')) {
+        setActiveStudioTab(parseTabFromPathname(pathname));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
     URL.revokeObjectURL(oldSession.imageUrl);
@@ -182,6 +238,7 @@ export function App() {
     let unsubFriends: (() => void) | null = null;
     let unsubReceived: (() => void) | null = null;
     let unsubSent: (() => void) | null = null;
+    let unsubSolved: (() => void) | null = null;
 
     const cleanupSubs = () => {
       if (unsubPuzzles) {
@@ -200,6 +257,10 @@ export function App() {
         unsubSent();
         unsubSent = null;
       }
+      if (unsubSolved) {
+        unsubSolved();
+        unsubSolved = null;
+      }
     };
 
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
@@ -213,6 +274,7 @@ export function App() {
         setFriendships([]);
         setReceivedSnaps([]);
         setSentSnaps([]);
+        setSolvedSnaps([]);
         return;
       }
 
@@ -240,6 +302,7 @@ export function App() {
       unsubFriends = subscribeFriendships(nextUser.uid, setFriendships, () => {});
       unsubReceived = subscribeReceivedSnaps(nextUser.uid, setReceivedSnaps, () => {});
       unsubSent = subscribeSentSnaps(nextUser.uid, setSentSnaps, () => {});
+      unsubSolved = subscribeSolvedSnaps(nextUser.uid, setSolvedSnaps, () => {});
     });
 
     return () => {
@@ -308,8 +371,8 @@ export function App() {
       void acceptFriendInviteByToken(profile, tokenToAccept)
         .then((res) => {
           setPendingInvite(null);
-          clearRouteUrl();
-          setStudioInitialTab('inbox');
+          clearRouteUrl('friends');
+          setActiveStudioTab('friends');
           setAuthAlert({
             message:
               res.status === 'already_friends'
@@ -328,7 +391,7 @@ export function App() {
         })
         .catch((err) => {
           setPendingInvite(null);
-          clearRouteUrl();
+          clearRouteUrl('friends');
           setAuthAlert({
             message: localizeError(err, 'app.inviteAcceptError'),
             needsStandaloneBrowser: false,
@@ -343,10 +406,10 @@ export function App() {
       return;
     }
 
-    // 2. User was already signed in (or opened a legacy `/add/:handle` link without token) -> show crisp Accept/Decline card at top of Inbox!
+    // 2. User was already signed in (or opened a legacy `/add/:handle` link without token) -> show crisp Accept/Decline card at top of Friends!
     if (pendingInvite.inviterName) return;
     let cancelled = false;
-    setStudioInitialTab('inbox');
+    setActiveStudioTab('friends');
 
     const resolveInviter = async () => {
       try {
@@ -355,7 +418,7 @@ export function App() {
           if (cancelled) return;
           if (!docData) {
             setPendingInvite(null);
-            clearRouteUrl();
+            clearRouteUrl('friends');
             setAuthAlert({
               message: t('app.inviteInvalid'),
               needsStandaloneBrowser: false,
@@ -365,7 +428,7 @@ export function App() {
           }
           if (docData.ownerId === profile.uid) {
             setPendingInvite(null);
-            clearRouteUrl();
+            clearRouteUrl('friends');
             return;
           }
           setPendingInvite((prev) =>
@@ -383,7 +446,7 @@ export function App() {
           if (cancelled) return;
           if (!found || found.uid === profile.uid) {
             setPendingInvite(null);
-            clearRouteUrl();
+            clearRouteUrl('friends');
             if (!found) {
               setAuthAlert({
                 message: t('app.handleNotFound', { handle: pendingInvite.handle }),
@@ -413,7 +476,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [pendingInvite, authReady, user, profile, t]);
+  }, [pendingInvite, authReady, user, profile, t, localizeError]);
 
   const handleAcceptPendingInvite = async () => {
     if (!pendingInvite || !profile || pendingInviteBusy) return;
@@ -422,8 +485,8 @@ export function App() {
       if (pendingInvite.inviteToken) {
         const res = await acceptFriendInviteByToken(profile, pendingInvite.inviteToken);
         setPendingInvite(null);
-        clearRouteUrl();
-        setStudioInitialTab('inbox');
+        clearRouteUrl('friends');
+        setActiveStudioTab('friends');
         setAuthAlert({
           message:
             res.status === 'already_friends'
@@ -442,8 +505,8 @@ export function App() {
       } else {
         const res = await sendFriendRequestByHandle(profile, pendingInvite.handle);
         setPendingInvite(null);
-        clearRouteUrl();
-        setStudioInitialTab('inbox');
+        clearRouteUrl('friends');
+        setActiveStudioTab('friends');
         setAuthAlert({
           message:
             res.status === 'already_friends'
@@ -474,7 +537,7 @@ export function App() {
   const handleDeclinePendingInvite = () => {
     cameFromSignedOutInviteRef.current = false;
     setPendingInvite(null);
-    clearRouteUrl();
+    clearRouteUrl('friends');
   };
 
   // Save unsaved solo puzzles immediately upon sign-in
@@ -771,7 +834,7 @@ export function App() {
       setEnvelopeSnap(null);
       autoUnwrapSnapAfterAuthRef.current = false;
       autoUnwrapTriggeredForRef.current = null;
-      clearRouteUrl();
+      clearRouteUrl(activeStudioTab);
     } catch (err) {
       setUnlockError(localizeError(err, 'app.unlockSnapError'));
     } finally {
@@ -806,6 +869,7 @@ export function App() {
   const handleMysteryComplete = (elapsedSeconds: number) => {
     const mysteryCtx = session?.mysteryContext;
     const activeSnap = mysteryCtx?.snap;
+    const mysteryBlob = session?.mysteryBlob;
     const currentUser = auth.currentUser;
     if (!activeSnap || !mysteryCtx || !currentUser) return;
 
@@ -844,6 +908,23 @@ export function App() {
       } catch {
         // Non-fatal if leaderboard write fails
       }
+
+      // Archive the revealed Mystery Snap into the user's personal Puzzles -> Snaps gallery
+      try {
+        const thumbnailDataUrl = mysteryBlob
+          ? await createSolvedSnapThumbnail(mysteryBlob)
+          : '';
+        await saveSolvedSnapRecord({
+          solverId: currentUser.uid,
+          snap: activeSnap,
+          unlockedCaption: mysteryCtx.unlockedCaption || '',
+          elapsedSeconds,
+          reactionEmoji: myMysteryReactionRef.current,
+          thumbnailDataUrl,
+        });
+      } catch {
+        // Non-fatal if solved archive write fails
+      }
     });
   };
 
@@ -881,6 +962,8 @@ export function App() {
             reactionEmoji: emoji,
           });
         }
+
+        await updateSolvedSnapReaction(currentUser.uid, activeSnap.id, emoji).catch(() => {});
 
         const updatedAttempts = await listSnapAttempts(
           activeSnap.id,
@@ -1058,7 +1141,7 @@ export function App() {
         handle: snap.senderHandle,
       });
     }
-    setStudioInitialTab('inbox');
+    handleTabChange('inbox');
     handleExitToLibrary();
   };
 
@@ -1066,6 +1149,19 @@ export function App() {
     if (!auth.currentUser) return;
     try {
       await deleteCloudPuzzle(puzzleId);
+    } catch {
+      setAuthAlert({
+        message: t('app.deletePuzzleError'),
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
+      });
+    }
+  };
+
+  const handleDeleteSolvedSnap = async (snapId: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteSolvedSnapRecord(auth.currentUser.uid, snapId);
     } catch {
       setAuthAlert({
         message: t('app.deletePuzzleError'),
@@ -1119,6 +1215,10 @@ export function App() {
           onOpenAuth={handleOpenAuthScreen}
           onSignOut={() => void handleSignOut()}
           onExitToLibrary={handleExitToLibrary}
+          onOpenPuzzles={() => {
+            handleTabChange('puzzles');
+            handleExitToLibrary();
+          }}
           onReplayPuzzle={() => void handleReplayPuzzle()}
         />
       ) : (
@@ -1132,13 +1232,15 @@ export function App() {
           friendships={friendships}
           receivedSnaps={receivedSnaps}
           sentSnaps={sentSnaps}
+          solvedSnaps={solvedSnaps}
           pendingInvite={pendingInvite}
           pendingInviteBusy={pendingInviteBusy}
           onAcceptPendingInvite={() => void handleAcceptPendingInvite()}
           onDeclinePendingInvite={handleDeclinePendingInvite}
           replyTarget={pendingReplyTarget}
           onClearReplyTarget={() => setPendingReplyTarget(null)}
-          initialTab={studioInitialTab}
+          activeTab={activeStudioTab}
+          onTabChange={handleTabChange}
           isBusy={isBusy}
           progressInfo={progressInfo}
           onProfileUpdated={setProfile}
@@ -1149,6 +1251,7 @@ export function App() {
           onStartNewPuzzle={(cfg) => void handleStartNewPuzzle(cfg)}
           onResumePuzzle={(id) => void handleResumePuzzle(id)}
           onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
+          onDeleteSolvedSnap={(id) => void handleDeleteSolvedSnap(id)}
         />
       )}
 
@@ -1174,7 +1277,7 @@ export function App() {
             setUnlockError(null);
             autoUnwrapSnapAfterAuthRef.current = false;
             autoUnwrapTriggeredForRef.current = null;
-            clearRouteUrl();
+            clearRouteUrl(activeStudioTab);
           }}
         />
       )}

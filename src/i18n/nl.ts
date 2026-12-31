@@ -45,6 +45,9 @@ export const nl: Record<TranslationKey, string> = {
   'nav.create': 'Maken',
   'nav.inbox': 'Inbox',
   'nav.saved': 'Bewaard',
+  'nav.puzzles': 'Puzzels',
+  'nav.friends': 'Vrienden',
+  'nav.back': 'Terug',
 
   // Studio — Photo upload & crop
   'studio.choosePhotoAria': 'Kies een puzzelfoto',
@@ -230,7 +233,7 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.successFriendsAfter':
     '. Hij staat klaar in de Tessera-inbox — niemand anders kan hem openen, zelfs niet met de link.',
   'sendSnap.successInvite':
-    'Deel deze Snap-uitnodiging met iemand die nieuw is! Zodra diegene inlogt met Google, worden jullie automatisch vrienden en kan jouw puzzel van {count} stukjes direct worden uitgepakt.',
+    'Stuur deze link direct naar degene die je uitnodigt — iedereen met deze link kan inloggen met Google, vrienden met je worden en jouw puzzel van {count} stukjes openen. Je kunt de foto altijd intrekken via Inbox → Verzonden.',
   'sendSnap.successPasscode':
     'Je foto is end-to-end versleuteld met jouw geheime code. Deel de link hieronder en geef de code apart door!',
   'sendSnap.secretPasscodeLabel': 'Geheime code:',
@@ -256,22 +259,27 @@ export const nl: Record<TranslationKey, string> = {
   'sendSnap.blindSub': '{count} stukjes ({cols}×{rows}) · Voorbeeld verborgen tot voltooid',
   'sendSnap.whoCanOpen': 'Wie mag deze Snap openen?',
   'sendSnap.privacyAria': 'Privacymodus voor Snap',
+  'sendSnap.groupPrivate': 'Privé',
+  'sendSnap.groupShareable': 'Deelbare links',
   'sendSnap.visFriendsTitle': 'Alleen vrienden',
-  'sendSnap.visFriendsSub': 'Alleen gekozen accounts',
+  'sendSnap.visFriendsSub': 'Alleen gekozen vrienden',
+  'sendSnap.visFriendsSubNoFriends': 'Alleen na vriendschap',
   'sendSnap.visInviteTitle': 'Snap-uitnodiging',
-  'sendSnap.visInviteSub': 'Vriendenlink + Snap',
+  'sendSnap.visInviteSub': 'Inloglink · voegt vriend toe',
   'sendSnap.visPasscodeTitle': 'Code-link',
   'sendSnap.visPasscodeSub': 'AES-256 versleuteld',
   'sendSnap.visPublicTitle': 'Openbare link',
   'sendSnap.visPublicSub': 'Iedereen met link',
   'sendSnap.noFriendsYet':
-    'Je hebt nog geen vrienden toegevoegd. Gebruik Snap-uitnodiging om een puzzel én uitnodiging samen te sturen!',
-  'sendSnap.addFriendsInInbox': 'Vrienden toevoegen in Inbox',
+    'Privé-Snaps (Alleen vrienden) zijn beschikbaar zodra jullie vrienden zijn. Voeg eerst een vriend toe, of gebruik Code-link of Snap-uitnodiging hieronder.',
+  'sendSnap.addFriendsInInbox': 'Naar Vrienden',
   'sendSnap.inviteNeedHandle':
     'Claim eerst je @gebruikersnaam zodat mensen die deze Snap-uitnodiging openen automatisch vrienden met je worden.',
   'sendSnap.claimHandleBtn': 'Claim @naam',
   'sendSnap.inviteInfo':
     'Bundelt deze Mystery Snap met de vriendenuitnodiging van @{handle}. Zodra de ontvanger inlogt met Google, zijn jullie direct vrienden en start de puzzel meteen.',
+  'sendSnap.inviteNotPrivateWarning':
+    'Niet strikt privé: iedereen naar wie deze link wordt doorgestuurd kan inloggen met Google, je als vriend toevoegen en deze foto openen. Wil je echt privé delen? Word eerst vrienden (Alleen vrienden) of gebruik een Code-link.',
   'sendSnap.passcodePlaceholder': 'Geheime code (4–32 tekens)',
   'sendSnap.passcodeHintPlaceholder': 'Optionele hint (bijv. naam van onze hond)',
   'sendSnap.hidePasscodeAria': 'Code verbergen',
@@ -409,6 +417,61 @@ export const nl: Record<TranslationKey, string> = {
   'inbox.removeFriendAria': 'Verwijder {name}',
   'inbox.noFriendsHint': 'Voeg vrienden toe om privé-Mystery Snaps te sturen.',
   'inbox.pendingSent': 'Verzonden verzoeken',
+  'inbox.tabReceived': 'Ontvangen',
+  'inbox.tabSent': 'Verzonden',
+  'inbox.receivedEmptyTitle': 'Helemaal bij',
+  'inbox.receivedEmptyCopy':
+    'Geen ongeopende Mystery Snaps op dit moment. Stuur er een via Maken of nodig een vriend uit!',
+  'inbox.solvedSnapsMovedHint': 'Al een Snap opgelost? Je vindt hem terug bij Puzzels → Snaps.',
+  'inbox.goToCreate': 'Maak een Snap',
+
+  // Puzzles Archive (In Progress / Completed / Solved Snaps)
+  'puzzles.title': 'Puzzels',
+  'puzzles.filterAria': 'Filters voor puzzelarchief',
+  'puzzles.filterInProgress': 'Bezig',
+  'puzzles.filterCompleted': 'Voltooid',
+  'puzzles.filterSnaps': 'Snaps',
+  'puzzles.inProgressEmptyHeading': 'Geen puzzels bezig',
+  'puzzles.inProgressEmptySub': 'Kies een foto bij Maken en je voortgang wordt hier automatisch bewaard.',
+  'puzzles.completedEmptyHeading': 'Nog geen voltooide puzzels',
+  'puzzles.completedEmptySub': 'Maak een solopuzzel af om je voltooide collectie op te bouwen.',
+  'puzzles.snapsSub': 'Mystery Snaps die je hebt uitgepakt en opgelost',
+  'puzzles.snapsEmptyHeading': 'Nog geen opgeloste Mystery Snaps',
+  'puzzles.snapsEmptySub':
+    'Pak een Mystery Snap van een vriend uit in Inbox — zodra hij af is, wordt hij hier bewaard.',
+  'puzzles.fromSender': 'Van {name}',
+  'puzzles.deleteSolvedAria': 'Verwijder opgeloste Snap van {name}',
+
+  // Friends & Friend Detail
+  'friends.aria': 'Vrienden en verzoeken',
+  'friends.guestHeading': 'Vrienden op Tessera',
+  'friends.guestCopy':
+    'Log in met Google om je @gebruikersnaam te claimen, vrienden toe te voegen en privé-Mystery Snaps te sturen.',
+  'friends.tabFriends': 'Vrienden',
+  'friends.tabRequests': 'Verzoeken',
+  'friends.shareInviteShort': 'Deel link',
+  'friends.moreInviteAria': 'Opties voor vriendenlink',
+  'friends.copyInviteItem': 'Vriendenlink kopiëren',
+  'friends.resetInviteItem': 'Vriendenlink vernieuwen',
+  'friends.inviteResetSuccess': 'Vriendenlink vernieuwd — oude links werken niet meer.',
+  'friends.inviteResetError': 'Kan de vriendenlink niet vernieuwen.',
+  'friends.claimStripPrompt': 'Claim je @naam om vrienden uit te nodigen',
+  'friends.requestsEmptyHeading': 'Geen openstaande verzoeken',
+  'friends.requestsEmptySub': 'Vriendschapsverzoeken die je ontvangt of verstuurt verschijnen hier.',
+  'friends.detailBack': 'Vrienden',
+  'friends.detailMoreAria': 'Vriendopties',
+  'friends.detailSendSnap': 'Stuur Mystery Snap',
+  'friends.detailSharedHistory': 'Gedeelde geschiedenis',
+  'friends.detailHistoryEmpty':
+    'Nog geen Snaps uitgewisseld met {name}. Stuur de eerste Mystery Snap!',
+  'friends.detailSelectPrompt': 'Kies een vriend om jullie gedeelde Mystery Snaps te bekijken.',
+  'friends.detailSentByYou': 'Jij stuurde een Snap',
+  'friends.detailSentByThem': '{name} stuurde een Snap',
+  'friends.detailSolvedByYou': 'Door jou opgelost',
+  'friends.detailWaitingUnwrap': 'Wacht op uitpakken',
+  'friends.detailStatExchanged': 'Snaps gedeeld',
+  'friends.detailStatSolved': 'Opgelost',
+  'friends.cancelRequest': 'Intrekken',
 
   // Puzzle Workspace & Board
   'board.canvasAria': 'Interactief puzzelbord',
