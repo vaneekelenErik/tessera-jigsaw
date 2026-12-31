@@ -10,6 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 export type AuthScreenMode = 'signup' | 'login';
 
@@ -71,6 +72,8 @@ export function AuthScreen({
   onClose,
   onDismissAlert,
 }: AuthScreenProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -104,7 +107,7 @@ export function AuthScreen({
           id="btn-close-auth-screen"
           className="auth-screen-close"
           onClick={onClose}
-          aria-label="Close sign in screen"
+          aria-label={t('auth.closeAria')}
         >
           <X size={18} />
         </button>
@@ -122,7 +125,7 @@ export function AuthScreen({
           <div id="auth-invite-banner" className="auth-invite-pill" role="status">
             <UserPlus size={14} />
             <span>
-              Mystery Snap + Invite from <strong>{inviteSnapSender.name}</strong>
+              {t('auth.snapInviteBanner')} <strong>{inviteSnapSender.name}</strong>
               {inviteSnapSender.handle ? ` (@${inviteSnapSender.handle})` : ''}
             </span>
           </div>
@@ -130,13 +133,13 @@ export function AuthScreen({
           <div id="auth-invite-banner" className="auth-invite-pill" role="status">
             <UserPlus size={14} />
             <span>
-              Friend invite from <strong>@{inviteFromHandle}</strong>
+              {t('auth.friendInviteBanner')} <strong>@{inviteFromHandle}</strong>
             </span>
           </div>
         ) : null}
 
         {/* Dedicated Sign Up / Log In Switcher */}
-        <div className="auth-mode-switcher" role="tablist" aria-label="Account mode">
+        <div className="auth-mode-switcher" role="tablist" aria-label={t('auth.accountModeAria')}>
           <button
             type="button"
             id="tab-auth-signup"
@@ -145,7 +148,7 @@ export function AuthScreen({
             className={`auth-mode-tab${isSignUp ? ' is-active' : ''}`}
             onClick={() => onChangeMode('signup')}
           >
-            Sign Up
+            {t('auth.signUpTab')}
           </button>
           <button
             type="button"
@@ -155,7 +158,7 @@ export function AuthScreen({
             className={`auth-mode-tab${!isSignUp ? ' is-active' : ''}`}
             onClick={() => onChangeMode('login')}
           >
-            Log In
+            {t('auth.logInTab')}
           </button>
         </div>
 
@@ -163,47 +166,47 @@ export function AuthScreen({
         <div className="auth-screen-copy">
           <h2 id="auth-screen-title" className="auth-screen-title">
             {hasSnapInvite && inviteSnapSender
-              ? `Unwrap ${inviteSnapSender.name}’s Mystery Snap`
-              : hasInvite
-                ? `Connect with @${inviteFromHandle}`
+              ? t('auth.titleSnapInvite', { name: inviteSnapSender.name })
+              : hasInvite && inviteFromHandle
+                ? t('auth.titleFriendInvite', { handle: inviteFromHandle })
                 : isSignUp
                   ? hasUnsavedPuzzle
-                    ? 'Save your puzzle progress'
-                    : 'Create your Tessera account'
-                  : 'Welcome back'}
+                    ? t('auth.titleSaveProgress')
+                    : t('auth.titleCreateAccount')
+                  : t('auth.titleWelcomeBack')}
           </h2>
           <p className="auth-screen-subtitle">
             {hasSnapInvite && inviteSnapSender
               ? isSignUp
-                ? `Continue with Google to connect as friends with ${inviteSnapSender.name} and start solving their mystery photo-puzzle right away.`
-                : `Log in with Google to connect with ${inviteSnapSender.name} and unwrap their Mystery Snap immediately.`
-              : hasInvite
+                ? t('auth.subSnapInviteSignUp', { name: inviteSnapSender.name })
+                : t('auth.subSnapInviteLogIn', { name: inviteSnapSender.name })
+              : hasInvite && inviteFromHandle
                 ? isSignUp
-                  ? 'Continue with Google to accept this friend invite and send private Mystery Photo-Puzzles to each other.'
-                  : `Log in with Google to accept @${inviteFromHandle}’s invite right away.`
+                  ? t('auth.subFriendInviteSignUp')
+                  : t('auth.subFriendInviteLogIn', { handle: inviteFromHandle })
                 : isSignUp
                   ? hasUnsavedPuzzle
-                    ? 'Sign up in one tap to save your current board, sorting trays, and photo so you never lose your progress.'
-                    : 'Save your photo puzzles, custom trays, and progress automatically across all your devices.'
+                    ? t('auth.subSignUpUnsaved')
+                    : t('auth.subSignUpDefault')
                   : hasUnsavedPuzzle
-                    ? 'Log in to save your current puzzle and access your saved puzzle library.'
-                    : 'Log in to resume your saved puzzles and sorting trays right where you left off.'}
+                    ? t('auth.subLogInUnsaved')
+                    : t('auth.subLogInDefault')}
           </p>
         </div>
 
         {isSignUp && !hasAnyInvite && (
-          <ul className="auth-benefits-list" aria-label="Account benefits">
+          <ul className="auth-benefits-list" aria-label={t('auth.benefitsAria')}>
             <li>
               <Sparkles size={15} />
-              <span>Automatic progress and custom tray saving</span>
+              <span>{t('auth.benefit1')}</span>
             </li>
             <li>
               <Smartphone size={15} />
-              <span>Pick up any puzzle on phone, tablet, or desktop</span>
+              <span>{t('auth.benefit2')}</span>
             </li>
             <li>
               <ShieldCheck size={15} />
-              <span>Your uploaded photos stay private to your account</span>
+              <span>{t('auth.benefit3')}</span>
             </li>
           </ul>
         )}
@@ -217,7 +220,7 @@ export function AuthScreen({
                 type="button"
                 className="auth-banner-close"
                 onClick={onDismissAlert}
-                aria-label="Dismiss error"
+                aria-label={t('auth.dismissErrorAria')}
               >
                 <X size={13} />
               </button>
@@ -230,7 +233,7 @@ export function AuthScreen({
                 className="auth-browser-link"
               >
                 <ExternalLink size={13} />
-                <span>Open in Browser to Sign In</span>
+                <span>{t('studio.openInBrowser')}</span>
               </a>
             )}
           </div>
@@ -247,50 +250,50 @@ export function AuthScreen({
           <span>
             {authBusy
               ? isSignUp
-                ? 'Creating account…'
-                : 'Signing in…'
+                ? t('auth.creatingAccount')
+                : t('auth.signingIn')
               : hasSnapInvite
                 ? isSignUp
-                  ? 'Sign up & unwrap Snap'
-                  : 'Log in & unwrap Snap'
+                  ? t('auth.ctaSnapInviteSignUp')
+                  : t('auth.ctaSnapInviteLogIn')
                 : hasInvite
                   ? isSignUp
-                    ? 'Sign up & accept invite'
-                    : 'Log in & accept invite'
+                    ? t('auth.ctaFriendInviteSignUp')
+                    : t('auth.ctaFriendInviteLogIn')
                   : isSignUp
-                    ? 'Sign up with Google'
-                    : 'Sign in with Google'}
+                    ? t('auth.ctaGoogleSignUp')
+                    : t('auth.ctaGoogleSignIn')}
           </span>
         </button>
 
         {!isSignUp && (
           <div className="auth-login-note">
             <Check size={14} />
-            <span>One-tap sign in with your Google account — no extra password needed.</span>
+            <span>{t('auth.oneTapNote')}</span>
           </div>
         )}
 
         <div className="auth-screen-footer">
           {isSignUp ? (
             <>
-              <span>Already have an account?</span>
+              <span>{t('auth.haveAccount')}</span>
               <button
                 type="button"
                 className="auth-inline-switch"
                 onClick={() => onChangeMode('login')}
               >
-                Log in
+                {t('auth.logInAction')}
               </button>
             </>
           ) : (
             <>
-              <span>New to Tessera?</span>
+              <span>{t('auth.newToTessera')}</span>
               <button
                 type="button"
                 className="auth-inline-switch"
                 onClick={() => onChangeMode('signup')}
               >
-                Sign up
+                {t('auth.signUpAction')}
               </button>
             </>
           )}
@@ -303,7 +306,7 @@ export function AuthScreen({
             className="auth-continue-later"
             onClick={onClose}
           >
-            Continue playing without saving for now
+            {t('auth.continueGuest')}
           </button>
         )}
       </div>

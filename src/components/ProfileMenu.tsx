@@ -5,6 +5,7 @@ import {
   AtSign,
   Check,
   FolderOpen,
+  Globe,
   LogIn,
   LogOut,
   Pencil,
@@ -14,6 +15,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import {
   claimUserHandle,
   getOrCreateFriendInviteToken,
@@ -52,6 +54,7 @@ export function ProfileMenu({
   onSignOut,
   onOpenLibrary,
 }: ProfileMenuProps) {
+  const { locale, setLocale, t, localizeError } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingHandle, setEditingHandle] = useState(false);
   const [handleDraft, setHandleDraft] = useState(profile?.handle ?? '');
@@ -102,7 +105,7 @@ export function ProfileMenu({
   }, [menuOpen, showSaveNudge, onDismissSaveNudge]);
 
   const displayName =
-    user?.displayName || user?.email?.split('@')[0] || 'Player';
+    user?.displayName || user?.email?.split('@')[0] || t('common.player');
   const initial = displayName.slice(0, 1).toUpperCase();
 
   const handleOpenAuthMode = (mode: AuthScreenMode) => {
@@ -116,7 +119,7 @@ export function ProfileMenu({
     if (!user || handleBusy) return;
     setHandleMsg(null);
     if (!isValidHandle(handleDraft)) {
-      setHandleMsg({ kind: 'err', text: 'Use 3–24 chars (letters, numbers, _ or -).' });
+      setHandleMsg({ kind: 'err', text: t('profile.handleInvalid') });
       return;
     }
     setHandleBusy(true);
@@ -125,11 +128,11 @@ export function ProfileMenu({
       onProfileUpdated?.(updated);
       setHandleDraft(updated.handle);
       setEditingHandle(false);
-      setHandleMsg({ kind: 'ok', text: `Claimed @${updated.handle}` });
+      setHandleMsg({ kind: 'ok', text: t('profile.handleClaimed', { handle: updated.handle }) });
     } catch (err) {
       setHandleMsg({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Could not save handle.',
+        text: localizeError(err, 'profile.handleSaveError'),
       });
     } finally {
       setHandleBusy(false);
@@ -146,11 +149,39 @@ export function ProfileMenu({
       setCopiedInvite(true);
       window.setTimeout(() => setCopiedInvite(false), 1800);
     } catch {
-      setHandleMsg({ kind: 'err', text: 'Could not copy invite link.' });
+      setHandleMsg({ kind: 'err', text: t('profile.inviteCopyError') });
     } finally {
       setInviteBusy(false);
     }
   };
+
+  const languageSwitcher = (
+    <div className="profile-lang-section">
+      <span className="profile-handle-label">
+        <Globe size={12} /> {t('lang.label')}
+      </span>
+      <div className="profile-lang-segmented" role="group" aria-label={t('lang.label')}>
+        <button
+          type="button"
+          id="btn-profile-lang-en"
+          className={`profile-lang-btn${locale === 'en' ? ' is-active' : ''}`}
+          aria-pressed={locale === 'en'}
+          onClick={() => setLocale('en')}
+        >
+          {t('lang.english')}
+        </button>
+        <button
+          type="button"
+          id="btn-profile-lang-nl"
+          className={`profile-lang-btn${locale === 'nl' ? ' is-active' : ''}`}
+          aria-pressed={locale === 'nl'}
+          onClick={() => setLocale('nl')}
+        >
+          {t('lang.dutch')}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div ref={anchorRef} className={`profile-menu-anchor is-${variant}`}>
@@ -164,8 +195,10 @@ export function ProfileMenu({
         }}
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
-        aria-label={user ? `Profile menu (${displayName})` : 'Profile options'}
-        title={user ? displayName : 'Profile'}
+        aria-label={
+          user ? t('profile.menuAriaSignedIn', { name: displayName }) : t('profile.menuAriaGuest')
+        }
+        title={user ? displayName : t('profile.title')}
       >
         {user ? (
           user.photoURL ? (
@@ -203,19 +236,19 @@ export function ProfileMenu({
           >
             <div className="profile-save-nudge-top">
               <span className="profile-save-nudge-title">
-                <Sparkles size={13} /> Save your progress?
+                <Sparkles size={13} /> {t('profile.saveNudgeTitle')}
               </span>
               <button
                 type="button"
                 className="profile-nudge-dismiss"
                 onClick={onDismissSaveNudge}
-                aria-label="Dismiss save reminder"
+                aria-label={t('profile.saveNudgeDismissAria')}
               >
                 <X size={13} />
               </button>
             </div>
             <p className="profile-save-nudge-copy">
-              Sign up or log in to keep this puzzle synced across your devices.
+              {t('profile.saveNudgeCopy')}
             </p>
             <div className="profile-save-nudge-actions">
               <button
@@ -224,7 +257,7 @@ export function ProfileMenu({
                 className="btn-primary-xs"
                 onClick={() => handleOpenAuthMode('signup')}
               >
-                Sign Up
+                {t('profile.signUp')}
               </button>
               <button
                 type="button"
@@ -232,7 +265,7 @@ export function ProfileMenu({
                 className="profile-nudge-secondary"
                 onClick={() => handleOpenAuthMode('login')}
               >
-                Log In
+                {t('profile.logIn')}
               </button>
             </div>
           </div>,
@@ -245,7 +278,7 @@ export function ProfileMenu({
           id="profile-option-panel"
           className={`profile-option-panel is-${variant}`}
           role="dialog"
-          aria-label="Profile options"
+          aria-label={t('profile.menuAriaGuest')}
         >
           {user ? (
             <>
@@ -272,7 +305,7 @@ export function ProfileMenu({
               <div className="profile-handle-section">
                 <div className="profile-handle-label-row">
                   <span className="profile-handle-label">
-                    <AtSign size={12} /> Friend Handle
+                    <AtSign size={12} /> {t('profile.friendHandle')}
                   </span>
                   {profile?.handle && !editingHandle && (
                     <button
@@ -286,7 +319,7 @@ export function ProfileMenu({
                       }}
                     >
                       <Pencil size={11} />
-                      <span>Edit</span>
+                      <span>{t('common.edit')}</span>
                     </button>
                   )}
                 </div>
@@ -300,10 +333,10 @@ export function ProfileMenu({
                       className="profile-handle-invite-btn"
                       disabled={inviteBusy}
                       onClick={() => void handleCopyInviteFromProfile()}
-                      title="Copy your friend invite link"
+                      title={t('profile.copyInviteTitle')}
                     >
                       {copiedInvite ? <Check size={12} /> : <Share2 size={12} />}
-                      <span>{copiedInvite ? 'Copied' : 'Invite'}</span>
+                      <span>{copiedInvite ? t('common.copied') : t('profile.invite')}</span>
                     </button>
                   </div>
                 ) : (
@@ -315,7 +348,7 @@ export function ProfileMenu({
                       type="text"
                       id="input-profile-handle"
                       className="profile-handle-input"
-                      placeholder="e.g. puzzle_pal"
+                      placeholder={t('profile.handlePlaceholder')}
                       value={handleDraft}
                       onChange={(e) => setHandleDraft(e.target.value)}
                       maxLength={24}
@@ -327,7 +360,7 @@ export function ProfileMenu({
                       className="btn-primary-xs"
                       disabled={handleBusy || !handleDraft.trim()}
                     >
-                      {handleBusy ? '…' : profile?.handle ? 'Save' : 'Claim'}
+                      {handleBusy ? '…' : profile?.handle ? t('common.save') : t('common.claim')}
                     </button>
                     {editingHandle && (
                       <button
@@ -338,7 +371,7 @@ export function ProfileMenu({
                           setHandleDraft(profile?.handle ?? '');
                           setHandleMsg(null);
                         }}
-                        aria-label="Cancel handle edit"
+                        aria-label={t('profile.cancelHandleEditAria')}
                       >
                         <X size={13} />
                       </button>
@@ -353,10 +386,14 @@ export function ProfileMenu({
                 )}
               </div>
 
+              {languageSwitcher}
+
               <div className="profile-panel-meta">
                 <FolderOpen size={14} />
                 <span>
-                  {savedCount} {savedCount === 1 ? 'saved puzzle' : 'saved puzzles'} synced
+                  {savedCount === 1
+                    ? t('profile.savedCountSingular', { count: savedCount })
+                    : t('profile.savedCountPlural', { count: savedCount })}
                 </span>
               </div>
 
@@ -371,7 +408,7 @@ export function ProfileMenu({
                     }}
                   >
                     <FolderOpen size={15} />
-                    <span>My Puzzles</span>
+                    <span>{t('profile.myPuzzles')}</span>
                   </button>
                 )}
                 <button
@@ -385,21 +422,27 @@ export function ProfileMenu({
                   }}
                 >
                   <LogOut size={15} />
-                  <span>Sign out</span>
+                  <span>{t('profile.signOut')}</span>
                 </button>
               </div>
             </>
           ) : (
             <>
               <div className="profile-panel-guest">
-                <span className="profile-guest-badge">Profile</span>
-                <strong>{hasUnsavedPuzzle ? 'Progress not saved yet' : 'Not signed in'}</strong>
+                <span className="profile-guest-badge">{t('profile.title')}</span>
+                <strong>
+                  {hasUnsavedPuzzle
+                    ? t('profile.guestUnsavedTitle')
+                    : t('profile.guestSignedOutTitle')}
+                </strong>
                 <p>
                   {hasUnsavedPuzzle
-                    ? 'Create an account or log in to save this puzzle and resume on any device.'
-                    : 'Sign up or log in to save your puzzles, sorting trays, and progress across devices.'}
+                    ? t('profile.guestUnsavedCopy')
+                    : t('profile.guestSignedOutCopy')}
                 </p>
               </div>
+
+              {languageSwitcher}
 
               <div className="profile-panel-actions">
                 <button
@@ -409,7 +452,7 @@ export function ProfileMenu({
                   onClick={() => handleOpenAuthMode('signup')}
                 >
                   <UserPlus size={15} />
-                  <span>Sign Up</span>
+                  <span>{t('profile.signUp')}</span>
                 </button>
                 <button
                   type="button"
@@ -418,7 +461,7 @@ export function ProfileMenu({
                   onClick={() => handleOpenAuthMode('login')}
                 >
                   <LogIn size={15} />
-                  <span>Log In</span>
+                  <span>{t('profile.logIn')}</span>
                 </button>
               </div>
             </>

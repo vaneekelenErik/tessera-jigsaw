@@ -55,6 +55,7 @@ import {
 import { StudioView, type NewPuzzleLaunchConfig } from './components/StudioView';
 import { PuzzleWorkspace } from './components/PuzzleWorkspace';
 import { MysteryEnvelopeModal } from './components/MysteryEnvelopeModal';
+import { useI18n } from './i18n/I18nContext';
 
 interface UnsavedPuzzleMeta {
   imageBlob: Blob;
@@ -106,6 +107,7 @@ function clearRouteUrl() {
 }
 
 export function App() {
+  const { t, localizeWorkerMessage, localizeError } = useI18n();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -228,7 +230,7 @@ export function App() {
         (entries) => setLibrary(entries),
         () => {
           setAuthAlert({
-            message: 'Unable to sync your saved puzzles right now. Please try reloading.',
+            message: t('app.syncLibraryError'),
             needsStandaloneBrowser: false,
             standaloneUrl: getStandaloneBrowserUrl(),
           });
@@ -244,7 +246,7 @@ export function App() {
       cleanupSubs();
       unsubAuth();
     };
-  }, []);
+  }, [t]);
 
   // Load Mystery Snap envelope metadata when opening `/s/:snapId`
   useEffect(() => {
@@ -260,7 +262,7 @@ export function App() {
         if (cancelled) return;
         if (!docData) {
           setEnvelopeSnap(null);
-          setEnvelopeError('This Mystery Snap could not be found or was unsent.');
+          setEnvelopeError(t('app.snapNotFound'));
         } else {
           setEnvelopeSnap(docData);
         }
@@ -273,9 +275,7 @@ export function App() {
           setEnvelopeSnap(null);
         } else {
           setEnvelopeSnap(null);
-          setEnvelopeError(
-            'This Mystery Snap is private to selected friends or is no longer available.'
-          );
+          setEnvelopeError(t('app.snapPrivateError'));
         }
       })
       .finally(() => {
@@ -285,7 +285,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [pendingSnapId, authReady, user]);
+  }, [pendingSnapId, authReady, user, t]);
 
   // Handle `/add/:handle?invite=<token>` Friend Invite links
   useEffect(() => {
@@ -313,8 +313,14 @@ export function App() {
           setAuthAlert({
             message:
               res.status === 'already_friends'
-                ? `You and ${res.inviter.displayName} (@${res.inviter.handle}) are already friends!`
-                : `You and ${res.inviter.displayName} (@${res.inviter.handle}) are now friends!`,
+                ? t('app.inviteAlreadyFriends', {
+                    name: res.inviter.displayName,
+                    handle: res.inviter.handle,
+                  })
+                : t('app.inviteNowFriends', {
+                    name: res.inviter.displayName,
+                    handle: res.inviter.handle,
+                  }),
             needsStandaloneBrowser: false,
             standaloneUrl: getStandaloneBrowserUrl(),
             tone: 'success',
@@ -324,7 +330,7 @@ export function App() {
           setPendingInvite(null);
           clearRouteUrl();
           setAuthAlert({
-            message: err instanceof Error ? err.message : 'Could not accept that friend invite.',
+            message: localizeError(err, 'app.inviteAcceptError'),
             needsStandaloneBrowser: false,
             standaloneUrl: getStandaloneBrowserUrl(),
           });
@@ -351,7 +357,7 @@ export function App() {
             setPendingInvite(null);
             clearRouteUrl();
             setAuthAlert({
-              message: 'That friend invite link is no longer valid.',
+              message: t('app.inviteInvalid'),
               needsStandaloneBrowser: false,
               standaloneUrl: getStandaloneBrowserUrl(),
             });
@@ -380,7 +386,7 @@ export function App() {
             clearRouteUrl();
             if (!found) {
               setAuthAlert({
-                message: `No Tessera player found with handle @${pendingInvite.handle}.`,
+                message: t('app.handleNotFound', { handle: pendingInvite.handle }),
                 needsStandaloneBrowser: false,
                 standaloneUrl: getStandaloneBrowserUrl(),
               });
@@ -407,7 +413,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [pendingInvite, authReady, user, profile]);
+  }, [pendingInvite, authReady, user, profile, t]);
 
   const handleAcceptPendingInvite = async () => {
     if (!pendingInvite || !profile || pendingInviteBusy) return;
@@ -421,8 +427,14 @@ export function App() {
         setAuthAlert({
           message:
             res.status === 'already_friends'
-              ? `You and ${res.inviter.displayName} (@${res.inviter.handle}) are already friends!`
-              : `You and ${res.inviter.displayName} (@${res.inviter.handle}) are now friends!`,
+              ? t('app.inviteAlreadyFriends', {
+                  name: res.inviter.displayName,
+                  handle: res.inviter.handle,
+                })
+              : t('app.inviteNowFriends', {
+                  name: res.inviter.displayName,
+                  handle: res.inviter.handle,
+                }),
           needsStandaloneBrowser: false,
           standaloneUrl: getStandaloneBrowserUrl(),
           tone: 'success',
@@ -435,8 +447,14 @@ export function App() {
         setAuthAlert({
           message:
             res.status === 'already_friends'
-              ? `You and ${res.target.displayName} (@${res.target.handle}) are now friends!`
-              : `Friend request sent to ${res.target.displayName} (@${res.target.handle})!`,
+              ? t('app.inviteNowFriends', {
+                  name: res.target.displayName,
+                  handle: res.target.handle,
+                })
+              : t('app.inviteRequestSent', {
+                  name: res.target.displayName,
+                  handle: res.target.handle,
+                }),
           needsStandaloneBrowser: false,
           standaloneUrl: getStandaloneBrowserUrl(),
           tone: 'success',
@@ -444,7 +462,7 @@ export function App() {
       }
     } catch (err) {
       setAuthAlert({
-        message: err instanceof Error ? err.message : 'Could not accept that invite.',
+        message: localizeError(err, 'app.inviteAcceptError'),
         needsStandaloneBrowser: false,
         standaloneUrl: getStandaloneBrowserUrl(),
       });
@@ -496,7 +514,7 @@ export function App() {
       })
       .catch(() => {
         setAuthAlert({
-          message: 'Signed in, but could not save your active puzzle yet. Please try again.',
+          message: t('app.saveActiveError'),
           needsStandaloneBrowser: false,
           standaloneUrl: getStandaloneBrowserUrl(),
         });
@@ -506,7 +524,7 @@ export function App() {
           syncingUnsavedIdRef.current = null;
         }
       });
-  }, [user, session]);
+  }, [user, session, t]);
 
   const handleOpenAuthScreen = useCallback((mode: AuthScreenMode) => {
     setAuthAlert(null);
@@ -523,7 +541,7 @@ export function App() {
         setAuthScreenOpen(false);
       } else if (outcome.errorMessage) {
         setAuthAlert({
-          message: outcome.errorMessage,
+          message: localizeError(outcome.errorMessage, 'err.authFailed'),
           needsStandaloneBrowser: outcome.needsStandaloneBrowser,
           standaloneUrl: outcome.standaloneUrl,
         });
@@ -531,7 +549,7 @@ export function App() {
     } finally {
       setAuthBusy(false);
     }
-  }, []);
+  }, [localizeError]);
 
   const handleSignOut = useCallback(async () => {
     setAuthBusy(true);
@@ -550,7 +568,7 @@ export function App() {
   const handleStartNewPuzzle = async (config: NewPuzzleLaunchConfig) => {
     setIsBusy(true);
     setAuthAlert(null);
-    setProgressInfo({ percent: 4, message: 'Preparing your puzzle…' });
+    setProgressInfo({ percent: 4, message: t('app.preparingPuzzle') });
 
     try {
       const id = `puz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -577,7 +595,8 @@ export function App() {
         seed: settings.seed,
         runAutoSort: settings.sortingMode === 'auto',
         edgeDetection: settings.edgeDetection,
-        onProgress: ({ percent, message }) => setProgressInfo({ percent, message }),
+        onProgress: ({ percent, message }) =>
+          setProgressInfo({ percent, message: localizeWorkerMessage(message) }),
       });
 
       const initialState = createInitialPuzzleState({ id, settings, baked });
@@ -585,7 +604,7 @@ export function App() {
       let savedToCloud = false;
 
       if (activeUser) {
-        setProgressInfo({ percent: 94, message: 'Saving to your puzzle library…' });
+        setProgressInfo({ percent: 94, message: t('app.savingLibrary') });
         await createCloudPuzzle({
           uid: activeUser.uid,
           id,
@@ -625,10 +644,7 @@ export function App() {
       });
     } catch (err) {
       setAuthAlert({
-        message:
-          err instanceof Error && !err.message.startsWith('{')
-            ? err.message
-            : 'Could not start or save your puzzle. Please try again.',
+        message: localizeError(err, 'app.startPuzzleError'),
         needsStandaloneBrowser: false,
         standaloneUrl: getStandaloneBrowserUrl(),
       });
@@ -740,7 +756,7 @@ export function App() {
         disposeSessionResources(prev);
         return {
           id: mysteryState.id,
-          title: `Mystery Snap from ${envelopeSnap.senderName}`,
+          title: t('app.mysteryTitle', { name: envelopeSnap.senderName }),
           imageUrl,
           baked,
           initialState: mysteryState,
@@ -757,9 +773,7 @@ export function App() {
       autoUnwrapTriggeredForRef.current = null;
       clearRouteUrl();
     } catch (err) {
-      setUnlockError(
-        err instanceof Error ? err.message : 'Could not unlock this Mystery Snap.'
-      );
+      setUnlockError(localizeError(err, 'app.unlockSnapError'));
     } finally {
       setUnlockingSnap(false);
     }
@@ -799,7 +813,7 @@ export function App() {
       profile?.displayName ||
       currentUser.displayName ||
       currentUser.email?.split('@')[0] ||
-      'Player';
+      t('common.player');
 
     attemptWriteChainRef.current = attemptWriteChainRef.current.then(async () => {
       try {
@@ -847,7 +861,7 @@ export function App() {
       profile?.displayName ||
       currentUser.displayName ||
       currentUser.email?.split('@')[0] ||
-      'Player';
+      t('common.player');
 
     attemptWriteChainRef.current = attemptWriteChainRef.current.then(async () => {
       try {
@@ -867,6 +881,7 @@ export function App() {
             reactionEmoji: emoji,
           });
         }
+
         const updatedAttempts = await listSnapAttempts(
           activeSnap.id,
           activeSnap.visibility,
@@ -898,13 +913,13 @@ export function App() {
 
     setIsBusy(true);
     setAuthAlert(null);
-    setProgressInfo({ percent: 8, message: 'Opening saved puzzle…' });
+    setProgressInfo({ percent: 8, message: t('app.loadingSaved') });
 
     try {
       const loaded = await loadCloudPuzzle(puzzleId);
       if (!loaded) {
         setAuthAlert({
-          message: 'That saved puzzle could not be found.',
+          message: t('app.resumeError'),
           needsStandaloneBrowser: false,
           standaloneUrl: getStandaloneBrowserUrl(),
         });
@@ -918,7 +933,8 @@ export function App() {
         seed: loaded.state.settings.seed,
         runAutoSort: false,
         edgeDetection: loaded.state.settings.edgeDetection,
-        onProgress: ({ percent, message }) => setProgressInfo({ percent, message }),
+        onProgress: ({ percent, message }) =>
+          setProgressInfo({ percent, message: localizeWorkerMessage(message) }),
       });
 
       const imageUrl = URL.createObjectURL(loaded.imageBlob);
@@ -932,7 +948,7 @@ export function App() {
         disposeSessionResources(prev);
         return {
           id: loaded.state.id,
-          title: loaded.title || 'Saved Puzzle',
+          title: loaded.title || t('library.title'),
           imageUrl,
           baked,
           initialState: resumedState,
@@ -941,10 +957,7 @@ export function App() {
       });
     } catch (err) {
       setAuthAlert({
-        message:
-          err instanceof Error && !err.message.startsWith('{')
-            ? err.message
-            : 'Could not open that saved puzzle. Please try again.',
+        message: localizeError(err, 'app.resumeError'),
         needsStandaloneBrowser: false,
         standaloneUrl: getStandaloneBrowserUrl(),
       });
@@ -958,7 +971,7 @@ export function App() {
     if (!session) return;
 
     setIsBusy(true);
-    setProgressInfo({ percent: 10, message: 'Shuffling pieces for replay…' });
+    setProgressInfo({ percent: 10, message: t('app.reshuffling') });
     try {
       let imageBlob: Blob;
       let baseSettings = session.initialState.settings;
@@ -988,7 +1001,8 @@ export function App() {
         seed: freshSeed,
         runAutoSort: nextSettings.sortingMode === 'auto',
         edgeDetection: nextSettings.edgeDetection,
-        onProgress: ({ percent, message }) => setProgressInfo({ percent, message }),
+        onProgress: ({ percent, message }) =>
+          setProgressInfo({ percent, message: localizeWorkerMessage(message) }),
       });
 
       const freshState = createInitialPuzzleState({
@@ -1054,7 +1068,7 @@ export function App() {
       await deleteCloudPuzzle(puzzleId);
     } catch {
       setAuthAlert({
-        message: 'Could not delete that puzzle right now. Please try again.',
+        message: t('app.deletePuzzleError'),
         needsStandaloneBrowser: false,
         standaloneUrl: getStandaloneBrowserUrl(),
       });

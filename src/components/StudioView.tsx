@@ -26,6 +26,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import type {
   CropRect,
   EdgeDetectionMode,
@@ -44,7 +45,6 @@ import type {
 import { computeAspectGrid } from '../engine/grid';
 import {
   CURATED_SAMPLES,
-  getLowResolutionWarning,
   ingestImageBlob,
   validateImageFile,
   type CuratedSample,
@@ -58,6 +58,21 @@ import { SendSnapModal } from './SendSnapModal';
 import { SocialInboxView } from './SocialInboxView';
 
 const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
+
+const SAMPLE_I18N_KEYS: Record<string, { title: TranslationKey; subtitle: TranslationKey }> = {
+  'alpine-village': {
+    title: 'sample.alpine-village.title',
+    subtitle: 'sample.alpine-village.subtitle',
+  },
+  'botanical-conservatory': {
+    title: 'sample.botanical-conservatory.title',
+    subtitle: 'sample.botanical-conservatory.subtitle',
+  },
+  'harbor-sunset': {
+    title: 'sample.harbor-sunset.title',
+    subtitle: 'sample.harbor-sunset.subtitle',
+  },
+};
 
 type CropPreset = 'original' | '4:3' | '3:2' | '1:1' | '16:9';
 
@@ -153,6 +168,7 @@ export function StudioView({
   onResumePuzzle,
   onDeletePuzzle,
 }: StudioViewProps) {
+  const { t, localizeError } = useI18n();
   const [activeTab, setActiveTab] = useState<'create' | 'inbox' | 'library'>(initialTab);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -226,7 +242,7 @@ export function StudioView({
     sampleUrl?: string
   ) => {
     setUploadError(null);
-    setIngestingLabel('Preparing photo…');
+    setIngestingLabel(t('studio.preparingPhoto'));
     try {
       const processed = await ingestImageBlob(blob, labelHint);
       setSourceBlob(processed.blob);
@@ -237,7 +253,7 @@ export function StudioView({
       setShowCropTools(processed.isExtremeAspect);
       if (recommendedPieces) setTargetPieces(recommendedPieces);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to read that image file.');
+      setUploadError(localizeError(err, 'studio.readImageError'));
     } finally {
       setIngestingLabel(null);
     }
@@ -247,22 +263,33 @@ export function StudioView({
     if (!file) return;
     const err = validateImageFile(file);
     if (err) {
-      setUploadError(err);
+      setUploadError(localizeError(err, 'studio.readImageError'));
       return;
     }
     void loadImageSource(file, file.name, undefined, undefined);
   };
 
+  const getSampleTitle = (sample: CuratedSample) => {
+    const keys = SAMPLE_I18N_KEYS[sample.id];
+    return keys ? t(keys.title) : sample.title;
+  };
+
+  const getSampleSubtitle = (sample: CuratedSample) => {
+    const keys = SAMPLE_I18N_KEYS[sample.id];
+    return keys ? t(keys.subtitle) : sample.subtitle;
+  };
+
   const handleSelectSample = async (sample: CuratedSample) => {
     setUploadError(null);
-    setIngestingLabel(`Loading "${sample.title}"…`);
+    const localizedTitle = getSampleTitle(sample);
+    setIngestingLabel(t('studio.loadingSample', { title: localizedTitle }));
     try {
       const resp = await fetch(sample.url);
-      if (!resp.ok) throw new Error('Could not load sample image.');
+      if (!resp.ok) throw new Error(t('studio.loadSampleError'));
       const blob = await resp.blob();
-      await loadImageSource(blob, sample.title, sample.recommendedPieces, sample.url);
+      await loadImageSource(blob, localizedTitle, sample.recommendedPieces, sample.url);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Could not load sample image.');
+      setUploadError(localizeError(err, 'studio.loadSampleError'));
       setIngestingLabel(null);
     }
   };
@@ -294,13 +321,30 @@ export function StudioView({
     [effectiveDims.width, effectiveDims.height, targetPieces]
   );
 
-  const lowResWarning = useMemo(
-    () =>
-      ingested
-        ? getLowResolutionWarning(effectiveDims.width, effectiveDims.height, gridInfo.rows, gridInfo.cols)
-        : null,
-    [ingested, effectiveDims.width, effectiveDims.height, gridInfo.rows, gridInfo.cols]
-  );
+  const lowResWarning = useMemo(() => {
+    if (!ingested) return null;
+    const totalPieces = gridInfo.rows * gridInfo.cols;
+    const pxPerPiece = Math.min(
+      effectiveDims.width / Math.max(1, gridInfo.cols),
+      effectiveDims.height / Math.max(1, gridInfo.rows)
+    );
+    const longest = Math.max(effectiveDims.width, effectiveDims.height);
+    if (totalPieces >= 600 && longest < 1200) {
+      return t('studio.lowResLarge', {
+        width: effectiveDims.width,
+        height: effectiveDims.height,
+        totalPieces,
+      });
+    }
+    if (pxPerPiece < 34) {
+      return t('studio.lowResPx', {
+        px: Math.round(pxPerPiece),
+        width: effectiveDims.width,
+        height: effectiveDims.height,
+      });
+    }
+    return null;
+  }, [ingested, effectiveDims.width, effectiveDims.height, gridInfo.rows, gridInfo.cols, t]);
 
   const handleLaunch = async () => {
     if (!ingested || !sourceBlob || isBusy) return;
@@ -313,7 +357,7 @@ export function StudioView({
 
     // Apply crop cleanly if user picked a crop framing
     if (activeCropRect) {
-      setIngestingLabel('Cropping photo…');
+      setIngestingLabel(t('studio.croppingPhoto'));
       try {
         const cropped = await ingestImageBlob(sourceBlob, titleDraft || ingested.title, activeCropRect);
         finalBlob = cropped.blob;
@@ -357,7 +401,7 @@ export function StudioView({
     let finalH = ingested.height;
 
     if (activeCropRect) {
-      setIngestingLabel('Preparing photo…');
+      setIngestingLabel(t('studio.preparingPhoto'));
       try {
         const cropped = await ingestImageBlob(sourceBlob, titleDraft || ingested.title, activeCropRect);
         finalBlob = cropped.blob;
@@ -386,12 +430,16 @@ export function StudioView({
 
   const edgeSummaryLabel =
     edgeDetection === 'corners_and_edges'
-      ? 'Corners + Edges'
+      ? t('studio.edgesSummaryBoth')
       : edgeDetection === 'edges'
-        ? 'Edges tray'
-        : 'Edges mixed';
+        ? t('studio.edgesSummaryEdges')
+        : t('studio.edgesSummaryOff');
   const matSummaryLabel =
-    matTheme === 'dark' ? 'Dark mat' : matTheme === 'mid' ? 'Neutral mat' : 'Light mat';
+    matTheme === 'dark'
+      ? t('studio.matSummaryDark')
+      : matTheme === 'mid'
+        ? t('studio.matSummaryMid')
+        : t('studio.matSummaryLight');
 
   return (
     <div className="studio-page">
@@ -403,12 +451,12 @@ export function StudioView({
           </div>
           <div>
             <h1 className="studio-wordmark">Tessera</h1>
-            <p className="studio-tagline">Personal photo jigsaw puzzles — play solo or send to friends</p>
+            <p className="studio-tagline">{t('meta.tagline')}</p>
           </div>
         </div>
 
         <div className="studio-header-right">
-          <nav className="studio-nav studio-nav-three" aria-label="Studio sections">
+          <nav className="studio-nav studio-nav-three" aria-label={t('nav.studioSectionsAria')}>
             <button
               type="button"
               id="tab-create-puzzle"
@@ -416,7 +464,7 @@ export function StudioView({
               onClick={() => setActiveTab('create')}
             >
               <ImagePlus size={16} />
-              <span>Create</span>
+              <span>{t('nav.create')}</span>
             </button>
             <button
               type="button"
@@ -425,7 +473,7 @@ export function StudioView({
               onClick={() => setActiveTab('inbox')}
             >
               <Mail size={16} />
-              <span>Inbox</span>
+              <span>{t('nav.inbox')}</span>
               {inboxBadgeCount > 0 && <span className="nav-count-badge">{inboxBadgeCount}</span>}
             </button>
             <button
@@ -435,7 +483,7 @@ export function StudioView({
               onClick={() => setActiveTab('library')}
             >
               <FolderOpen size={16} />
-              <span>Saved</span>
+              <span>{t('nav.saved')}</span>
               {library.length > 0 && <span className="nav-count-badge">{library.length}</span>}
             </button>
           </nav>
@@ -472,7 +520,7 @@ export function StudioView({
                 className="auth-browser-link"
               >
                 <ExternalLink size={13} />
-                <span>Open in Browser to Sign In</span>
+                <span>{t('studio.openInBrowser')}</span>
               </a>
             )}
           </div>
@@ -480,7 +528,7 @@ export function StudioView({
             type="button"
             className="auth-banner-close"
             onClick={onDismissAuthAlert}
-            aria-label="Dismiss notice"
+            aria-label={t('studio.dismissNoticeAria')}
           >
             <X size={14} />
           </button>
@@ -493,7 +541,7 @@ export function StudioView({
           <div className="studio-create-stack">
             <div className="studio-create-layout">
             {/* Left Column: Photo Picker + Preview */}
-            <section className="studio-photo-column" aria-label="Choose puzzle photo">
+            <section className="studio-photo-column" aria-label={t('studio.choosePhotoAria')}>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -541,12 +589,10 @@ export function StudioView({
                   <div className="upload-icon-circle">
                     <Upload size={22} />
                   </div>
-                  <h2 className="upload-heading">Drop or snap a photo to start</h2>
-                  <p className="upload-sub">
-                    Play solo or scramble it into a private Mystery Snap.
-                  </p>
+                  <h2 className="upload-heading">{t('studio.dropHeading')}</h2>
+                  <p className="upload-sub">{t('studio.dropSub')}</p>
                   <div className="upload-cta-row">
-                    <span className="btn-primary-warm upload-cta">Choose Photo</span>
+                    <span className="btn-primary-warm upload-cta">{t('studio.choosePhoto')}</span>
                     <button
                       type="button"
                       id="btn-take-camera-photo"
@@ -557,7 +603,7 @@ export function StudioView({
                       }}
                     >
                       <Camera size={15} />
-                      <span>Take Photo</span>
+                      <span>{t('studio.takePhoto')}</span>
                     </button>
                   </div>
                   <button
@@ -570,7 +616,7 @@ export function StudioView({
                         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                   >
-                    Or try a sample photo ↓
+                    {t('studio.trySampleLink')}
                   </button>
                 </div>
               ) : (
@@ -604,19 +650,19 @@ export function StudioView({
                       className="photo-title-input"
                       value={titleDraft}
                       onChange={(e) => setTitleDraft(e.target.value)}
-                      placeholder="Name your puzzle…"
+                      placeholder={t('studio.namePuzzlePlaceholder')}
                       maxLength={48}
-                      aria-label="Puzzle title"
+                      aria-label={t('studio.puzzleTitleAria')}
                     />
                     <div className="photo-preview-actions">
                       <button
                         type="button"
                         className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}`}
                         onClick={() => setShowCropTools((v) => !v)}
-                        title="Crop photo aspect ratio"
+                        title={t('studio.cropTitle')}
                       >
                         <Crop size={14} />
-                        <span>Crop</span>
+                        <span>{t('studio.crop')}</span>
                       </button>
                       <button
                         type="button"
@@ -624,7 +670,7 @@ export function StudioView({
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <Upload size={14} />
-                        <span>Change</span>
+                        <span>{t('common.change')}</span>
                       </button>
                     </div>
                   </div>
@@ -635,8 +681,8 @@ export function StudioView({
                         <Crop size={14} />
                         <span>
                           {ingested.isExtremeAspect
-                            ? 'Very wide or tall photo — crop for more even piece shapes:'
-                            : 'Aspect crop:'}
+                            ? t('studio.cropExtremeHint')
+                            : t('studio.cropLabel')}
                         </span>
                       </div>
                       <div className="crop-preset-row">
@@ -647,7 +693,7 @@ export function StudioView({
                             className={`preset-chip${cropPreset === preset ? ' is-active' : ''}`}
                             onClick={() => setCropPreset(preset)}
                           >
-                            {preset === 'original' ? 'Original' : preset}
+                            {preset === 'original' ? t('studio.cropOriginal') : preset}
                           </button>
                         ))}
                       </div>
@@ -665,21 +711,25 @@ export function StudioView({
             </section>
 
             {/* Right Column: Primary Puzzle Choices + Progressive Disclosure for Advanced Options */}
-            <section className="studio-config-column" aria-label="Puzzle setup controls">
+            <section className="studio-config-column" aria-label={t('studio.setupAria')}>
               <div className="config-panel">
                 <div className="config-header">
                   <Sliders size={17} />
-                  <h2>Puzzle Setup</h2>
+                  <h2>{t('studio.setupTitle')}</h2>
                 </div>
 
                 {/* 1. Piece Count (50 to 800) with exact aspect-matched grid readout */}
                 <div className="config-group">
                   <div className="config-label-row">
                     <label htmlFor="slider-piece-count" className="config-label">
-                      Piece Count
+                      {t('studio.pieceCount')}
                     </label>
                     <span id="grid-dimensions-readout" className="grid-readout mono-num">
-                      {gridInfo.actualCount} pieces · {gridInfo.cols}×{gridInfo.rows}
+                      {t('studio.pieceCountReadout', {
+                        count: gridInfo.actualCount,
+                        cols: gridInfo.cols,
+                        rows: gridInfo.rows,
+                      })}
                     </span>
                   </div>
 
@@ -706,7 +756,7 @@ export function StudioView({
                     value={targetPieces}
                     onChange={(e) => setTargetPieces(Number(e.target.value))}
                     className="warm-slider"
-                    aria-label="Target piece count from 6 to 800"
+                    aria-label={t('studio.pieceSliderAria')}
                   />
 
                   {lowResWarning && (
@@ -720,7 +770,7 @@ export function StudioView({
                 {/* 2. Piece Orientation */}
                 <div className="config-group">
                   <span className="config-label">
-                    <RotateCw size={14} /> Rotation
+                    <RotateCw size={14} /> {t('studio.rotation')}
                   </span>
                   <div className="segmented-two">
                     <button
@@ -729,8 +779,8 @@ export function StudioView({
                       className={`seg-btn${!rotationEnabled ? ' is-active' : ''}`}
                       onClick={() => setRotationEnabled(false)}
                     >
-                      <strong>Upright</strong>
-                      <span>No rotation needed</span>
+                      <strong>{t('common.upright')}</strong>
+                      <span>{t('studio.rotationOffSub')}</span>
                     </button>
                     <button
                       type="button"
@@ -738,8 +788,8 @@ export function StudioView({
                       className={`seg-btn${rotationEnabled ? ' is-active' : ''}`}
                       onClick={() => setRotationEnabled(true)}
                     >
-                      <strong>90° Turns</strong>
-                      <span>Tap or press R to turn</span>
+                      <strong>{t('common.turns90')}</strong>
+                      <span>{t('studio.rotationOnSub')}</span>
                     </button>
                   </div>
                 </div>
@@ -747,7 +797,7 @@ export function StudioView({
                 {/* 3. Modular Sorting Mode */}
                 <div className="config-group">
                   <span className="config-label">
-                    <Sparkles size={14} /> Trays
+                    <Sparkles size={14} /> {t('studio.trays')}
                   </span>
                   <div className="segmented-two">
                     <button
@@ -756,8 +806,8 @@ export function StudioView({
                       className={`seg-btn${sortingMode === 'auto' ? ' is-active' : ''}`}
                       onClick={() => setSortingMode('auto')}
                     >
-                      <strong>Auto-Sort</strong>
-                      <span>Grouped by color &amp; detail</span>
+                      <strong>{t('studio.autoSort')}</strong>
+                      <span>{t('studio.autoSortSub')}</span>
                     </button>
                     <button
                       type="button"
@@ -765,28 +815,28 @@ export function StudioView({
                       className={`seg-btn${sortingMode === 'manual' ? ' is-active' : ''}`}
                       onClick={() => setSortingMode('manual')}
                     >
-                      <strong>Manual</strong>
-                      <span>Sort your own trays</span>
+                      <strong>{t('studio.manual')}</strong>
+                      <span>{t('studio.manualSub')}</span>
                     </button>
                   </div>
 
                   {sortingMode === 'manual' && (
                     <div className="sub-option-row">
-                      <span className="sub-option-label">Start pieces in:</span>
+                      <span className="sub-option-label">{t('studio.startPiecesIn')}</span>
                       <div className="inline-pills">
                         <button
                           type="button"
                           className={`preset-chip${initialPlacement === 'tray' ? ' is-active' : ''}`}
                           onClick={() => setInitialPlacement('tray')}
                         >
-                          Unsorted Tray
+                          {t('studio.unsortedTray')}
                         </button>
                         <button
                           type="button"
                           className={`preset-chip${initialPlacement === 'board_perimeter' ? ' is-active' : ''}`}
                           onClick={() => setInitialPlacement('board_perimeter')}
                         >
-                          Around Board
+                          {t('studio.aroundBoard')}
                         </button>
                       </div>
                     </div>
@@ -802,7 +852,7 @@ export function StudioView({
                     aria-expanded={showMoreOptions}
                     onClick={() => setShowMoreOptions((v) => !v)}
                   >
-                    <span className="disclosure-title">More options</span>
+                    <span className="disclosure-title">{t('studio.moreOptions')}</span>
                     <span className="disclosure-summary">
                       {edgeSummaryLabel} · {matSummaryLabel}
                       {showMoreOptions ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -813,7 +863,7 @@ export function StudioView({
                     <div className="disclosure-content">
                       <div className="config-group">
                         <span className="config-label">
-                          <Frame size={14} /> Edges &amp; Corners
+                          <Frame size={14} /> {t('studio.edgesCorners')}
                         </span>
                         <div className="segmented-three">
                           <button
@@ -822,8 +872,8 @@ export function StudioView({
                             className={`seg-btn${edgeDetection === 'off' ? ' is-active' : ''}`}
                             onClick={() => setEdgeDetection('off')}
                           >
-                            <strong>Off</strong>
-                            <span>Mixed in</span>
+                            <strong>{t('studio.edgesOff')}</strong>
+                            <span>{t('studio.edgesOffSub')}</span>
                           </button>
                           <button
                             type="button"
@@ -831,8 +881,8 @@ export function StudioView({
                             className={`seg-btn${edgeDetection === 'edges' ? ' is-active' : ''}`}
                             onClick={() => setEdgeDetection('edges')}
                           >
-                            <strong>Edges</strong>
-                            <span>Border tray</span>
+                            <strong>{t('studio.edgesOnly')}</strong>
+                            <span>{t('studio.edgesOnlySub')}</span>
                           </button>
                           <button
                             type="button"
@@ -840,22 +890,22 @@ export function StudioView({
                             className={`seg-btn${edgeDetection === 'corners_and_edges' ? ' is-active' : ''}`}
                             onClick={() => setEdgeDetection('corners_and_edges')}
                           >
-                            <strong>Corners + Edges</strong>
-                            <span>Separate corners</span>
+                            <strong>{t('studio.edgesAndCorners')}</strong>
+                            <span>{t('studio.edgesAndCornersSub')}</span>
                           </button>
                         </div>
                       </div>
 
                       <div className="config-group">
                         <span className="config-label">
-                          <Layers size={14} /> Table Mat
+                          <Layers size={14} /> {t('studio.tableMat')}
                         </span>
                         <div className="mat-choice-row">
                           {(
                             [
-                              { id: 'dark', label: 'Dark Slate' },
-                              { id: 'mid', label: 'Mid Neutral' },
-                              { id: 'light', label: 'Light Felt' },
+                              { id: 'dark', label: t('studio.matDark') },
+                              { id: 'mid', label: t('studio.matMid') },
+                              { id: 'light', label: t('studio.matLight') },
                             ] as const
                           ).map((m) => (
                             <button
@@ -884,8 +934,8 @@ export function StudioView({
                   <Play size={18} />
                   <span>
                     {ingested
-                      ? `Start Puzzle · ${gridInfo.actualCount} pieces`
-                      : 'Choose a photo to start'}
+                      ? t('studio.startPuzzleBtn', { count: gridInfo.actualCount })
+                      : t('studio.choosePhotoToStart')}
                   </span>
                 </button>
 
@@ -897,7 +947,7 @@ export function StudioView({
                     onClick={() => void handlePrepareSendSnap()}
                   >
                     <Send size={16} />
-                    <span>Send as Mystery Snap</span>
+                    <span>{t('studio.sendMysterySnapBtn')}</span>
                   </button>
                 </div>
               </section>
@@ -907,30 +957,34 @@ export function StudioView({
             <section
               id="sample-gallery-section"
               className="sample-gallery-block"
-              aria-label="Sample photos"
+              aria-label={t('studio.sampleGalleryAria')}
             >
               <div className="section-label-row">
-                <span className="section-eyebrow">Or try a sample photo</span>
+                <span className="section-eyebrow">{t('studio.sampleGalleryHeading')}</span>
               </div>
               <div className="sample-grid">
-                {CURATED_SAMPLES.map((sample) => (
-                  <button
-                    key={sample.id}
-                    type="button"
-                    id={`btn-sample-${sample.id}`}
-                    className={`sample-card${ingested?.title === sample.title ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      void handleSelectSample(sample);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                  >
-                    <img src={sample.url} alt={sample.title} className="sample-thumb" />
-                    <div className="sample-meta">
-                      <span className="sample-title">{sample.title}</span>
-                      <span className="sample-sub">{sample.subtitle}</span>
-                    </div>
-                  </button>
-                ))}
+                {CURATED_SAMPLES.map((sample) => {
+                  const sampleTitle = getSampleTitle(sample);
+                  const sampleSub = getSampleSubtitle(sample);
+                  return (
+                    <button
+                      key={sample.id}
+                      type="button"
+                      id={`btn-sample-${sample.id}`}
+                      className={`sample-card${selectedSampleUrl === sample.url ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        void handleSelectSample(sample);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    >
+                      <img src={sample.url} alt={sampleTitle} className="sample-thumb" />
+                      <div className="sample-meta">
+                        <span className="sample-title">{sampleTitle}</span>
+                        <span className="sample-sub">{sampleSub}</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>
@@ -957,15 +1011,11 @@ export function StudioView({
           />
         ) : (
           /* My Puzzles Library View */
-          <section className="library-section" aria-label="My saved puzzles">
+          <section className="library-section" aria-label={t('library.aria')}>
             <div className="library-header">
               <div>
-                <h2>My Puzzles</h2>
-                <p>
-                  {user
-                    ? 'Saved automatically to your account across devices.'
-                    : 'Sign in with Google to access your saved puzzles across devices.'}
-                </p>
+                <h2>{t('library.title')}</h2>
+                <p>{user ? t('library.subSignedIn') : t('library.subGuest')}</p>
               </div>
               <button
                 type="button"
@@ -973,15 +1023,15 @@ export function StudioView({
                 onClick={() => setActiveTab('create')}
               >
                 <ImagePlus size={16} />
-                <span>Create New</span>
+                <span>{t('library.createNew')}</span>
               </button>
             </div>
 
             {!user ? (
               <div className="library-empty">
                 <FolderOpen size={30} />
-                <h3>Sign in to view your saved puzzles</h3>
-                <p>Your puzzle progress, custom trays, and uploaded photos stay synced to your account.</p>
+                <h3>{t('library.guestHeading')}</h3>
+                <p>{t('library.guestSub')}</p>
                 <div className="library-auth-actions">
                   <button
                     type="button"
@@ -991,7 +1041,7 @@ export function StudioView({
                     disabled={authBusy}
                   >
                     <UserPlus size={16} />
-                    <span>Sign Up</span>
+                    <span>{t('profile.signUp')}</span>
                   </button>
                   <button
                     type="button"
@@ -1001,21 +1051,21 @@ export function StudioView({
                     disabled={authBusy}
                   >
                     <LogIn size={16} />
-                    <span>Log In</span>
+                    <span>{t('profile.logIn')}</span>
                   </button>
                 </div>
               </div>
             ) : library.length === 0 ? (
               <div className="library-empty">
                 <FolderOpen size={30} />
-                <h3>No saved puzzles yet</h3>
-                <p>Start a puzzle and your progress will appear here automatically.</p>
+                <h3>{t('library.emptyHeading')}</h3>
+                <p>{t('library.emptySub')}</p>
                 <button
                   type="button"
                   className="btn-primary-warm"
                   onClick={() => setActiveTab('create')}
                 >
-                  Start Your First Puzzle
+                  {t('library.startFirstBtn')}
                 </button>
               </div>
             ) : (
@@ -1027,14 +1077,14 @@ export function StudioView({
                         <img src={entry.thumbnailUrl} alt={entry.title} />
                       )}
                       <span className={`library-status-pill${entry.completed ? ' is-done' : ''}`}>
-                        {entry.completed ? 'Completed' : `${entry.progressPercent}%`}
+                        {entry.completed ? t('library.completed') : `${entry.progressPercent}%`}
                       </span>
                     </div>
                     <div className="library-card-body">
                       <h3>{entry.title}</h3>
                       <div className="library-card-meta mono-num">
                         <span>
-                          {entry.totalPieces} pcs ({entry.cols}×{entry.rows})
+                          {entry.totalPieces} {t('common.pcsShort')} ({entry.cols}×{entry.rows})
                         </span>
                         <span>·</span>
                         <span className="inline-icon-meta">
@@ -1054,14 +1104,14 @@ export function StudioView({
                           onClick={() => onResumePuzzle(entry.id)}
                         >
                           <Play size={14} />
-                          <span>{entry.completed ? 'View' : 'Resume'}</span>
+                          <span>{entry.completed ? t('library.view') : t('library.resume')}</span>
                         </button>
                         <button
                           type="button"
                           className="btn-icon-danger"
                           onClick={() => onDeletePuzzle(entry.id)}
-                          title="Delete saved puzzle"
-                          aria-label={`Delete ${entry.title}`}
+                          title={t('library.deleteTitle')}
+                          aria-label={t('library.deleteAria', { title: entry.title })}
                         >
                           <Trash2 size={15} />
                         </button>

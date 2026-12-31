@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import geoip from 'geoip-country';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +27,188 @@ const MIME_TYPES = {
   '.woff': 'font/woff',
 };
 
+const DUTCH_PRIMARY_COUNTRIES = new Set(['NL', 'SR', 'AW', 'CW', 'SX', 'BQ']);
+
+function isPrivateIp(ip) {
+  if (!ip) return true;
+  if (ip === '::1' || ip === '127.0.0.1' || ip.startsWith('127.')) return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) return true;
+  if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:')) return true;
+  return false;
+}
+
+function normalizeIp(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let ip = raw.trim();
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  // Strip port if an IPv4:port string slipped into X-Forwarded-For
+  if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip)) {
+    ip = ip.split(':')[0];
+  }
+  return ip;
+}
+
+function extractClientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim().length > 0) {
+    const parts = xff.split(',').map(normalizeIp).filter(Boolean);
+    const firstPublic = parts.find((ip) => !isPrivateIp(ip));
+    if (firstPublic) return firstPublic;
+    if (parts.length > 0) return parts[0];
+  }
+  const realIp = normalizeIp(req.headers['x-real-ip']);
+  if (realIp) return realIp;
+  return normalizeIp(req.socket?.remoteAddress || '');
+}
+
+function acceptLanguagePrefers(headerVal, targetLang) {
+  if (!headerVal || typeof headerVal !== 'string') return false;
+  const entries = headerVal
+    .split(',')
+    .map((part) => {
+      const [tag, ...params] = part.trim().toLowerCase().split(';');
+      const qParam = params.find((p) => p.trim().startsWith('q='));
+      const q = qParam ? Number.parseFloat(qParam.split('=')[1]) : 1;
+      return { lang: tag.split('-')[0], q: Number.isFinite(q) ? q : 1 };
+    })
+    .filter((e) => e.lang && e.q > 0)
+    .sort((a, b) => b.q - a.q);
+
+  if (entries.length === 0) return false;
+  return entries[0].lang === targetLang;
+}
+
+function resolveCountryFromHeaders(req) {
+  const candidates = [
+    req.headers['x-appengine-country'],
+    req.headers['cf-ipcountry'],
+    req.headers['x-country-code'],
+    req.headers['x-vercel-ip-country'],
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string') {
+      const code = val.trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code) && code !== 'ZZ' && code !== 'XX') {
+        return code;
+      }
+    }
+  }
+  return null;
+}
+
+function detectInitialLocale(req, url) {
+  const queryLang = url.searchParams.get('lang')?.trim().toLowerCase();
+  if (queryLang === 'nl' || queryLang === 'en') {
+    return { locale: queryLang, country: null, source: 'query' };
+  }
+
+  const acceptLang = typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : '';
+
+  let country = resolveCountryFromHeaders(req);
+  let source = country ? 'header' : 'default';
+
+  if (!country) {
+    const clientIp = extractClientIp(req);
+    if (clientIp && !isPrivateIp(clientIp)) {
+      const lookedUp = geoip.lookup(clientIp);
+      if (lookedUp?.country) {
+        country = lookedUp.country.toUpperCase();
+        source = 'geoip';
+      }
+    }
+  }
+
+  if (country) {
+    if (DUTCH_PRIMARY_COUNTRIES.has(country)) {
+      return { locale: 'nl', country, source };
+    }
+    if (country === 'BE') {
+      // Belgium: default to Dutch unless Accept-Language explicitly prioritizes French or English
+      const prefersNonNl = acceptLanguagePrefers(acceptLang, 'fr') || acceptLanguagePrefers(acceptLang, 'en');
+      return { locale: prefersNonNl ? 'en' : 'nl', country, source };
+    }
+    return { locale: 'en', country, source };
+  }
+
+  // Fallback for local/private IPs without proxy geo headers
+  if (acceptLanguagePrefers(acceptLang, 'nl')) {
+    return { locale: 'nl', country: null, source: 'accept-language' };
+  }
+  return { locale: 'en', country: null, source: 'default' };
+}
+
+function buildOgMeta(normalized, hasInviteParam, locale) {
+  if (!normalized.startsWith('/s/') && !normalized.startsWith('/add/')) {
+    return '';
+  }
+  const isSnap = normalized.startsWith('/s/');
+  const isSnapInvite = isSnap && hasInviteParam;
+
+  let ogTitle;
+  let ogDesc;
+  if (locale === 'nl') {
+    ogTitle = isSnapInvite
+      ? 'Je hebt een Mystery Snap-uitnodiging op Tessera'
+      : isSnap
+        ? 'Je hebt een Mystery Snap ontvangen op Tessera'
+        : 'Voeg een vriend toe op Tessera';
+    ogDesc = isSnapInvite
+      ? 'Log in om vrienden te worden en leg deze geheime fotopuzzel blind in elkaar!'
+      : isSnap
+        ? 'Leg deze geheime fotopuzzel blind in elkaar om te ontdekken wat er is gestuurd!'
+        : 'Word vrienden op Tessera en stuur elkaar geheime fotopuzzels.';
+  } else {
+    ogTitle = isSnapInvite
+      ? 'You received a Mystery Snap Invite on Tessera'
+      : isSnap
+        ? 'You received a Mystery Snap on Tessera'
+        : 'Add a friend on Tessera';
+    ogDesc = isSnapInvite
+      ? 'Sign in to connect as friends and piece this mystery photo-puzzle together blind!'
+      : isSnap
+        ? 'Piece this mystery photo-puzzle together blind to reveal what was sent!'
+        : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
+  }
+
+  return `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n`;
+}
+
+function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected) {
+  const headers = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    Vary: 'X-Forwarded-For, Accept-Language',
+  };
+  if (method === 'HEAD') {
+    res.writeHead(200, headers);
+    res.end();
+    return;
+  }
+
+  const localeScript = `  <script>window.__TESSERA_INITIAL_LOCALE__=${JSON.stringify(detected.locale)};window.__TESSERA_IP_COUNTRY__=${JSON.stringify(detected.country)};</script>\n`;
+  const ogTags = buildOgMeta(normalized, hasInviteParam, detected.locale);
+  const rawHtml = fs.readFileSync(indexHtml, 'utf8');
+  let html = rawHtml
+    .replace('<html lang="en">', `<html lang="${detected.locale}">`)
+    .replace('</head>', `${localeScript}${ogTags}</head>`);
+
+  if (detected.locale === 'nl') {
+    html = html
+      .replace(
+        /<title>[^<]*<\/title>/,
+        '<title>Tessera — Fotopuzzels &amp; Mystery Snaps</title>'
+      )
+      .replace(
+        /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
+        '<meta name="description" content="Tessera — persoonlijke fotopuzzels met slimme kleursortering, eigen bakjes en geheime Mystery Snaps voor vrienden." />'
+      );
+  }
+
+  res.writeHead(200, headers);
+  res.end(html);
+}
+
 function sendFile(res, filePath, cacheControl) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
@@ -44,10 +227,11 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  let url;
   let reqPath = '/';
   let hasInviteParam = false;
   try {
-    const url = new URL(req.url || '/', 'http://localhost');
+    url = new URL(req.url || '/', 'http://localhost');
     reqPath = decodeURIComponent(url.pathname);
     hasInviteParam = url.searchParams.has('invite');
   } catch {
@@ -57,6 +241,25 @@ const server = http.createServer((req, res) => {
   }
 
   const normalized = path.posix.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
+
+  // IP-based locale detection endpoint
+  if (normalized === '/api/locale') {
+    const detected = detectInitialLocale(req, url);
+    const body = JSON.stringify(detected);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Vary: 'X-Forwarded-For, Accept-Language',
+    });
+    if (method === 'HEAD') {
+      res.end();
+    } else {
+      res.end(body);
+    }
+    return;
+  }
+
+  const indexHtml = path.join(distDir, 'index.html');
   let candidate = path.join(distDir, normalized === '/' ? 'index.html' : normalized);
 
   if (!candidate.startsWith(distDir)) {
@@ -65,11 +268,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Always inject IP-detected initial locale into index.html
+  if (candidate === indexHtml && fs.existsSync(indexHtml)) {
+    const detected = detectInitialLocale(req, url);
+    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected);
+    return;
+  }
+
   if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-    const isHtmlOrSw =
-      candidate.endsWith('index.html') || candidate.endsWith(`${path.sep}sw.js`);
+    const isSw = candidate.endsWith(`${path.sep}sw.js`);
     const isHashedAsset = candidate.includes(`${path.sep}assets${path.sep}`);
-    const cacheControl = isHtmlOrSw
+    const cacheControl = isSw
       ? 'no-cache, no-store, must-revalidate'
       : isHashedAsset
         ? 'public, max-age=31536000, immutable'
@@ -102,44 +311,9 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const indexHtml = path.join(distDir, 'index.html');
   if (fs.existsSync(indexHtml)) {
-    if (method === 'HEAD') {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-      });
-      res.end();
-      return;
-    }
-
-    // Spoiler-free OpenGraph metadata for shared Mystery Snap & Friend Invite links
-    if (normalized.startsWith('/s/') || normalized.startsWith('/add/')) {
-      const isSnap = normalized.startsWith('/s/');
-      const isSnapInvite = isSnap && hasInviteParam;
-      const ogTitle = isSnapInvite
-        ? 'You received a Mystery Snap Invite on Tessera'
-        : isSnap
-          ? 'You received a Mystery Snap on Tessera'
-          : 'Add a friend on Tessera';
-      const ogDesc = isSnapInvite
-        ? 'Sign in to connect as friends and piece this mystery photo-puzzle together blind!'
-        : isSnap
-          ? 'Piece this mystery photo-puzzle together blind to reveal what was sent!'
-          : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
-      const html = fs.readFileSync(indexHtml, 'utf8').replace(
-        '</head>',
-        `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n</head>`
-      );
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-      });
-      res.end(html);
-      return;
-    }
-
-    sendFile(res, indexHtml, 'no-cache, no-store, must-revalidate');
+    const detected = detectInitialLocale(req, url);
+    sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected);
     return;
   }
 

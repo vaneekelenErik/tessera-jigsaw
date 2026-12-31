@@ -36,6 +36,7 @@ import type {
 import { CUSTOM_TRAY_SWATCHES, TRAY_ICON_IDS, TrayIcon } from './TrayIcons';
 import { FloatingPieceGhost } from './FloatingPieceGhost';
 import { audioEngine } from '../engine/audio';
+import { useI18n } from '../i18n/I18nContext';
 
 interface TranslucentTrayProps {
   baked: BakedPuzzleAtlasResult;
@@ -97,6 +98,7 @@ const PieceThumb = memo(function PieceThumb({
   onPointerDown,
   onClick,
 }: PieceThumbProps) {
+  const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -136,16 +138,24 @@ const PieceThumb = memo(function PieceThumb({
     ctx.restore();
   }, [atlas, frame, piece.rotation]);
 
+  const roleSuffix = piece.isCorner
+    ? t('tray.pieceCornerSuffix')
+    : piece.isEdge
+      ? t('tray.pieceEdgeSuffix')
+      : '';
+
   return (
     <button
       type="button"
       className={`tray-piece-tile${isSelected ? ' is-selected' : ''}${quickSortActive ? ' is-quicksort' : ''}`}
       onPointerDown={(e) => onPointerDown(e, piece)}
       onClick={() => onClick(piece)}
-      aria-label={`Puzzle piece ${piece.id + 1}${piece.isCorner ? ' (corner)' : piece.isEdge ? ' (edge)' : ''}`}
+      aria-label={`${t('tray.pieceAria', { id: piece.id + 1 })}${roleSuffix}`}
     >
       <canvas ref={canvasRef} className="tray-piece-canvas" />
-      {piece.isCorner && <span className="tray-piece-corner-dot" title="Corner piece" />}
+      {piece.isCorner && (
+        <span className="tray-piece-corner-dot" title={t('tray.cornerPieceTitle')} />
+      )}
     </button>
   );
 });
@@ -177,6 +187,7 @@ export function TranslucentTray({
   onExtractRemainingEdges,
   onReturnLooseToTrays,
 }: TranslucentTrayProps) {
+  const { t, localizeTrayLabel } = useI18n();
   const [isOpen, setIsOpen] = useState(() => !hiddenForIntro && openOnIntroReveal);
   const [activeTrayId, setActiveTrayId] = useState<string>(() => trays[0]?.id ?? '');
 
@@ -645,8 +656,9 @@ export function TranslucentTray({
     if (!trayDragGhost?.overTabId || trayDragGhost.overTabId === trayDragGhost.sourceTrayId) {
       return null;
     }
-    return sortedTrays.find((t) => t.id === trayDragGhost.overTabId)?.label ?? null;
-  }, [trayDragGhost, sortedTrays]);
+    const target = sortedTrays.find((tr) => tr.id === trayDragGhost.overTabId);
+    return target ? localizeTrayLabel(target.label, target.type) : null;
+  }, [trayDragGhost, sortedTrays, localizeTrayLabel]);
 
   // Direct-manipulation drag handle handlers (pull down to slide open, push up to close, or drag to resize)
   const handleResizePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -792,7 +804,7 @@ export function TranslucentTray({
       id="translucent-tray-shell"
       className={`tray-shell dock-${dockMode}${showBody ? ' is-open' : ' is-collapsed'}${hiddenForIntro ? ' is-intro-hidden' : ''}${isResizing ? ' is-resizing' : ''}${effectiveHoverTabId || isBodyDropTarget ? ' has-drop-hover' : ''}`}
       style={shellStyle}
-      aria-label="Puzzle piece trays"
+      aria-label={t('tray.asideAria')}
       aria-hidden={hiddenForIntro || undefined}
     >
       {/* Left-Edge Slide Handle when docked to Right Side Rail */}
@@ -806,8 +818,8 @@ export function TranslucentTray({
           onPointerUp={handleResizePointerUpOrCancel}
           onPointerCancel={handleResizePointerUpOrCancel}
           onClick={handleResizeClick}
-          title={isOpen ? 'Drag to resize or push right to close' : 'Pull left or tap to open tray'}
-          aria-label={isOpen ? 'Drag to resize or close tray' : 'Drag or tap to open tray'}
+          title={isOpen ? t('tray.sideHandleOpenTitle') : t('tray.sideHandleClosedTitle')}
+          aria-label={isOpen ? t('tray.sideHandleOpenAria') : t('tray.sideHandleClosedAria')}
         >
           <span className="tray-drag-pill" aria-hidden="true" />
         </button>
@@ -819,11 +831,12 @@ export function TranslucentTray({
         className="tray-tab-bar"
         data-tray-bar-fallback-id={activeTray?.id ?? ''}
       >
-        <div className="tray-tabs-scroll" role="tablist" aria-label="Piece sorting trays">
+        <div className="tray-tabs-scroll" role="tablist" aria-label={t('tray.tabsAria')}>
           {sortedTrays.map((tray) => {
             const count = countsByTray.get(tray.id) ?? 0;
             const isActive = tray.id === activeTray?.id;
             const isDropTarget = effectiveHoverTabId === tray.id;
+            const displayLabel = localizeTrayLabel(tray.label, tray.type);
             return (
               <button
                 key={tray.id}
@@ -848,7 +861,7 @@ export function TranslucentTray({
                 >
                   <TrayIcon iconId={tray.iconId} size={11} className="tray-swatch-icon" />
                 </span>
-                <span className="tray-tab-label">{tray.label}</span>
+                <span className="tray-tab-label">{displayLabel}</span>
                 <span className="tray-tab-count">{count}</span>
               </button>
             );
@@ -862,10 +875,10 @@ export function TranslucentTray({
               setOpenManually(true);
               setShowNewTrayForm((v) => !v);
             }}
-            title="Create custom tray"
+            title={t('tray.createCustomTitle')}
           >
             <Plus size={14} />
-            <span>New Tray</span>
+            <span>{t('tray.newTray')}</span>
           </button>
         </div>
 
@@ -875,8 +888,8 @@ export function TranslucentTray({
               type="button"
               className="tray-icon-btn"
               onClick={onToggleDockMode}
-              title={dockMode === 'top' ? 'Dock trays to right side rail' : 'Dock trays to top pull-down'}
-              aria-label={dockMode === 'top' ? 'Dock trays to right side rail' : 'Dock trays to top pull-down'}
+              title={dockMode === 'top' ? t('tray.dockRightTitle') : t('tray.dockTopTitle')}
+              aria-label={dockMode === 'top' ? t('tray.dockRightTitle') : t('tray.dockTopTitle')}
             >
               {dockMode === 'top' ? <PanelRight size={16} /> : <PanelTop size={16} />}
             </button>
@@ -886,8 +899,14 @@ export function TranslucentTray({
             id="btn-toggle-tray-drawer"
             className="tray-icon-btn"
             onClick={() => setOpenManually((v) => !v)}
-            title={isOpen ? 'Collapse tray drawer' : `Open tray drawer (${totalRemainingInTrays} pieces)`}
-            aria-label={isOpen ? 'Collapse tray drawer' : 'Open tray drawer'}
+            title={
+              isOpen
+                ? t('tray.collapseTitle')
+                : totalRemainingInTrays === 1
+                  ? t('tray.openTitleSingular')
+                  : t('tray.openTitlePlural', { count: totalRemainingInTrays })
+            }
+            aria-label={isOpen ? t('tray.collapseTitle') : t('tray.openAria')}
           >
             {isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
           </button>
@@ -903,7 +922,11 @@ export function TranslucentTray({
         >
           {isBodyDropTarget && activeTray && (
             <div className="tray-body-drop-overlay" aria-hidden="true">
-              <span>Release to place in {activeTray.label}</span>
+              <span>
+                {t('tray.releaseToPlace', {
+                  tray: localizeTrayLabel(activeTray.label, activeTray.type),
+                })}
+              </span>
             </div>
           )}
           {/* Active Tray Toolbar */}
@@ -925,9 +948,9 @@ export function TranslucentTray({
                     maxLength={28}
                     autoFocus
                     onBlur={handleCommitRename}
-                    aria-label="Rename tray"
+                    aria-label={t('tray.renameAria')}
                   />
-                  <button type="submit" className="tray-mini-btn" aria-label="Save tray name">
+                  <button type="submit" className="tray-mini-btn" aria-label={t('tray.saveNameAria')}>
                     <Check size={14} />
                   </button>
                 </form>
@@ -935,7 +958,10 @@ export function TranslucentTray({
                 activeTray && (
                   <div className="tray-active-heading">
                     <span className="tray-active-meta">
-                      {activePieces.length} {activePieces.length === 1 ? 'piece' : 'pieces'}
+                      {activePieces.length}{' '}
+                      {activePieces.length === 1
+                        ? t('common.pieceSingular')
+                        : t('common.piecePlural')}
                     </span>
                   </div>
                 )
@@ -948,10 +974,10 @@ export function TranslucentTray({
                 id="btn-quicksort-toggle"
                 className={`tray-pill-btn${quickSortMode ? ' is-active' : ''}`}
                 onClick={toggleQuickSort}
-                title="Pick a destination tray, then tap pieces to sort them quickly"
+                title={t('tray.quickSortTitle')}
               >
                 <Zap size={13} />
-                <span>Quick-Sort</span>
+                <span>{t('tray.quickSort')}</span>
               </button>
 
               <div className="tray-menu-anchor">
@@ -960,8 +986,8 @@ export function TranslucentTray({
                   id="btn-tray-options-menu"
                   className="tray-icon-btn"
                   onClick={() => setShowTrayMenu((v) => !v)}
-                  title="Tray options"
-                  aria-label="Tray options"
+                  title={t('tray.optionsAria')}
+                  aria-label={t('tray.optionsAria')}
                 >
                   <MoreHorizontal size={16} />
                 </button>
@@ -973,12 +999,16 @@ export function TranslucentTray({
                       className="tray-menu-item"
                       onClick={() => {
                         setRenamingTrayId(activeTray.id);
-                        setRenameDraft(activeTray.label);
+                        setRenameDraft(localizeTrayLabel(activeTray.label, activeTray.type));
                         setShowTrayMenu(false);
                       }}
                     >
                       <Pencil size={14} />
-                      <span>Rename &ldquo;{activeTray.label}&rdquo;</span>
+                      <span>
+                        {t('tray.renameItem', {
+                          tray: localizeTrayLabel(activeTray.label, activeTray.type),
+                        })}
+                      </span>
                     </button>
 
                     {otherTraysForMerge.length > 0 && (
@@ -991,7 +1021,7 @@ export function TranslucentTray({
                         }}
                       >
                         <Merge size={14} />
-                        <span>Merge into another tray…</span>
+                        <span>{t('tray.mergeItem')}</span>
                       </button>
                     )}
 
@@ -1005,7 +1035,7 @@ export function TranslucentTray({
                         }}
                       >
                         <Trash2 size={14} />
-                        <span>Delete tray</span>
+                        <span>{t('tray.deleteItem')}</span>
                       </button>
                     )}
 
@@ -1023,7 +1053,7 @@ export function TranslucentTray({
                           }}
                         >
                           <Inbox size={14} />
-                          <span>Put back loose pieces ({looseBoardCount})</span>
+                          <span>{t('tray.putBackLooseItem', { count: looseBoardCount })}</span>
                         </button>
                       </>
                     )}
@@ -1033,7 +1063,7 @@ export function TranslucentTray({
                       <>
                         <div className="tray-menu-divider" />
                         <div className="tray-menu-section-title">
-                          Unsorted pieces ({unsortedCount})
+                          {t('tray.unsortedSection', { count: unsortedCount })}
                         </div>
                         <button
                           type="button"
@@ -1045,7 +1075,7 @@ export function TranslucentTray({
                           }}
                         >
                           <Wand2 size={14} />
-                          <span>Sort by color</span>
+                          <span>{t('tray.sortByColor')}</span>
                         </button>
                         {unsortedEdgeCount > 0 && (
                           <button
@@ -1058,7 +1088,7 @@ export function TranslucentTray({
                             }}
                           >
                             <Frame size={14} />
-                            <span>Separate edge pieces ({unsortedEdgeCount})</span>
+                            <span>{t('tray.separateEdges', { count: unsortedEdgeCount })}</span>
                           </button>
                         )}
                       </>
@@ -1074,34 +1104,34 @@ export function TranslucentTray({
             <div className="quicksort-banner">
               <div className="quicksort-banner-top">
                 <span className="quicksort-label">
-                  <Zap size={13} /> Tap pieces to move to:
+                  <Zap size={13} /> {t('tray.quickSortBanner')}
                 </span>
                 <button
                   type="button"
                   className="tray-mini-btn"
                   onClick={() => setQuickSortMode(false)}
-                  aria-label="Exit Quick-Sort mode"
+                  aria-label={t('tray.exitQuickSortAria')}
                 >
-                  Done
+                  {t('common.done')}
                 </button>
               </div>
               <div className="quicksort-dest-list">
                 {sortedTrays
-                  .filter((t) => t.id !== activeTray?.id)
-                  .map((t) => (
+                  .filter((tr) => tr.id !== activeTray?.id)
+                  .map((tr) => (
                     <button
-                      key={t.id}
+                      key={tr.id}
                       type="button"
-                      className={`quicksort-dest-chip${quickSortDestId === t.id ? ' is-selected' : ''}`}
-                      onClick={() => setQuickSortDestId(t.id)}
+                      className={`quicksort-dest-chip${quickSortDestId === tr.id ? ' is-selected' : ''}`}
+                      onClick={() => setQuickSortDestId(tr.id)}
                     >
                       <span
                         className="tray-swatch"
-                        style={{ backgroundColor: t.hexColor || '#8d8478' }}
+                        style={{ backgroundColor: tr.hexColor || '#8d8478' }}
                       >
-                        <TrayIcon iconId={t.iconId} size={10} className="tray-swatch-icon" />
+                        <TrayIcon iconId={tr.iconId} size={10} className="tray-swatch-icon" />
                       </span>
-                      <span>{t.label}</span>
+                      <span>{localizeTrayLabel(tr.label, tr.type)}</span>
                     </button>
                   ))}
                 <button
@@ -1110,7 +1140,7 @@ export function TranslucentTray({
                   onClick={() => setShowNewTrayForm(true)}
                 >
                   <Plus size={12} />
-                  <span>New Tray</span>
+                  <span>{t('tray.newTray')}</span>
                 </button>
               </div>
             </div>
@@ -1124,26 +1154,26 @@ export function TranslucentTray({
                   type="text"
                   id="input-new-tray-name"
                   className="new-tray-input"
-                  placeholder="Tray name (e.g. Sky, Roof, Trees…)"
+                  placeholder={t('tray.newTrayPlaceholder')}
                   value={newTrayLabel}
                   onChange={(e) => setNewTrayLabel(e.target.value)}
                   maxLength={28}
                   autoFocus
                 />
                 <button type="submit" id="btn-confirm-new-tray" className="btn-primary-xs">
-                  Add
+                  {t('common.add')}
                 </button>
                 <button
                   type="button"
                   className="tray-mini-btn"
                   onClick={() => setShowNewTrayForm(false)}
-                  aria-label="Cancel new tray"
+                  aria-label={t('tray.cancelNewTrayAria')}
                 >
                   <X size={14} />
                 </button>
               </div>
               <div className="new-tray-pickers">
-                <div className="swatch-picker-row" aria-label="Tray color">
+                <div className="swatch-picker-row" aria-label={t('tray.colorAria')}>
                   {CUSTOM_TRAY_SWATCHES.map((hex) => (
                     <button
                       key={hex}
@@ -1151,18 +1181,18 @@ export function TranslucentTray({
                       className={`swatch-dot-btn${newTrayColor === hex ? ' is-selected' : ''}`}
                       style={{ backgroundColor: hex }}
                       onClick={() => setNewTrayColor(hex)}
-                      aria-label={`Color ${hex}`}
+                      aria-label={`${t('tray.colorAria')} ${hex}`}
                     />
                   ))}
                 </div>
-                <div className="icon-picker-row" aria-label="Tray symbol">
+                <div className="icon-picker-row" aria-label={t('tray.symbolAria')}>
                   {TRAY_ICON_IDS.slice(0, 8).map((iconId) => (
                     <button
                       key={iconId}
                       type="button"
                       className={`icon-pick-btn${newTrayIcon === iconId ? ' is-selected' : ''}`}
                       onClick={() => setNewTrayIcon(iconId)}
-                      aria-label={`Symbol ${iconId}`}
+                      aria-label={`${t('tray.symbolAria')} ${iconId}`}
                     >
                       <TrayIcon iconId={iconId} size={13} />
                     </button>
@@ -1175,7 +1205,11 @@ export function TranslucentTray({
           {/* Merge Tray Selector */}
           {mergeSourceId && activeTray && (
             <div className="merge-tray-bar">
-              <span>Merge &ldquo;{activeTray.label}&rdquo; into:</span>
+              <span>
+                {t('tray.mergeIntoPrompt', {
+                  tray: localizeTrayLabel(activeTray.label, activeTray.type),
+                })}
+              </span>
               <div className="quicksort-dest-list">
                 {otherTraysForMerge.map((target) => (
                   <button
@@ -1194,7 +1228,7 @@ export function TranslucentTray({
                     >
                       <TrayIcon iconId={target.iconId} size={10} className="tray-swatch-icon" />
                     </span>
-                    <span>{target.label}</span>
+                    <span>{localizeTrayLabel(target.label, target.type)}</span>
                   </button>
                 ))}
                 <button
@@ -1202,7 +1236,7 @@ export function TranslucentTray({
                   className="tray-mini-btn"
                   onClick={() => setMergeSourceId(null)}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </div>
             </div>
@@ -1219,8 +1253,8 @@ export function TranslucentTray({
                 <Sparkles size={18} />
                 <span>
                   {totalRemainingInTrays === 0
-                    ? 'All pieces are on the board'
-                    : 'This tray is empty'}
+                    ? t('tray.emptyAllOnBoard')
+                    : t('tray.emptyTray')}
                 </span>
               </div>
             ) : (
@@ -1262,10 +1296,10 @@ export function TranslucentTray({
           {(quickSortMode || tapToPlaceMode || totalRemainingInTrays === pieces.length) && (
             <div className="tray-footer-hint">
               {quickSortMode
-                ? 'Tap pieces to move them into the selected tray.'
+                ? t('tray.footerHintQuickSort')
                 : tapToPlaceMode
-                  ? 'Tap a piece, then tap anywhere on the board to place it.'
-                  : 'Drag down onto the board, drag onto a tab to sort, or tap to place.'}
+                  ? t('tray.footerHintTapPlace')
+                  : t('tray.footerHintDefault')}
             </div>
           )}
         </div>
@@ -1282,8 +1316,8 @@ export function TranslucentTray({
           onPointerUp={handleResizePointerUpOrCancel}
           onPointerCancel={handleResizePointerUpOrCancel}
           onClick={handleResizeClick}
-          title={isOpen ? 'Drag to resize, push up to close, or tap to collapse' : 'Pull down or tap to open tray'}
-          aria-label={isOpen ? 'Slide handle: drag to resize or push up to close tray' : 'Slide handle: pull down or tap to open tray'}
+          title={isOpen ? t('tray.topHandleOpenTitle') : t('tray.topHandleClosedTitle')}
+          aria-label={isOpen ? t('tray.topHandleOpenAria') : t('tray.topHandleClosedAria')}
           aria-expanded={isOpen}
         >
           <span className="tray-drag-pill" aria-hidden="true" />

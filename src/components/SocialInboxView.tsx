@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import {
   acceptFriendRequest,
   claimUserHandle,
@@ -44,6 +45,7 @@ import type { AuthScreenMode } from './AuthScreen';
 import { formatDuration } from './CompletionModal';
 
 function SentSnapActivity({ snapId }: { snapId: string }) {
+  const { t } = useI18n();
   const [attempts, setAttempts] = useState<SnapAttemptRecord[]>([]);
 
   useEffect(() => {
@@ -52,15 +54,18 @@ function SentSnapActivity({ snapId }: { snapId: string }) {
   }, [snapId]);
 
   if (attempts.length === 0) {
-    return <span className="snap-sent-waiting">Waiting for solve…</span>;
+    return <span className="snap-sent-waiting">{t('inbox.waitingForSolve')}</span>;
   }
 
   return (
-    <div className="snap-sent-attempts" aria-label="Solves and reactions">
+    <div className="snap-sent-attempts" aria-label={t('inbox.solvesReactionsAria')}>
       {attempts.map((att) => (
         <span key={att.solverId} className="snap-attempt-chip">
           {att.reactionEmoji && (
-            <span className="snap-attempt-emoji" aria-label={`Reacted ${att.reactionEmoji}`}>
+            <span
+              className="snap-attempt-emoji"
+              aria-label={t('inbox.reactedAria', { emoji: att.reactionEmoji })}
+            >
               {att.reactionEmoji}
             </span>
           )}
@@ -88,16 +93,6 @@ interface SocialInboxViewProps {
   onOpenAuth: (mode: AuthScreenMode) => void;
 }
 
-function formatRelativeTime(epochMs: number): string {
-  const diffMin = Math.max(0, Math.floor((Date.now() - epochMs) / 60_000));
-  if (diffMin < 1) return 'Just now';
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const hrs = Math.floor(diffMin / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
-}
-
 export function SocialInboxView({
   user,
   profile,
@@ -113,6 +108,7 @@ export function SocialInboxView({
   onComposeSnapToFriend,
   onOpenAuth,
 }: SocialInboxViewProps) {
+  const { t, formatRelativeTime, localizeError } = useI18n();
   const [handleDraft, setHandleDraft] = useState(profile?.handle ?? '');
   const [handleBusy, setHandleBusy] = useState(false);
   const [handleMsg, setHandleMsg] = useState<string | null>(null);
@@ -158,11 +154,8 @@ export function SocialInboxView({
         <div className="library-empty-icon">
           <Mail size={32} />
         </div>
-        <h2>Mystery Snaps & Friends</h2>
-        <p>
-          Sign in with Google to claim your <code>@handle</code>, add friends, and send private
-          mystery photo-puzzles straight to each other’s Inbox.
-        </p>
+        <h2>{t('inbox.guestHeading')}</h2>
+        <p>{t('inbox.guestCopy')}</p>
         <div className="library-guest-actions">
           <button
             type="button"
@@ -170,7 +163,7 @@ export function SocialInboxView({
             onClick={() => onOpenAuth('signup')}
           >
             <LogIn size={15} />
-            <span>Sign in with Google</span>
+            <span>{t('inbox.signInGoogle')}</span>
           </button>
         </div>
       </section>
@@ -181,7 +174,7 @@ export function SocialInboxView({
     e.preventDefault();
     setHandleMsg(null);
     if (!isValidHandle(handleDraft)) {
-      setHandleMsg('Use 3–24 characters (letters, numbers, _ or -).');
+      setHandleMsg(t('sendSnap.handleInvalid'));
       return;
     }
     setHandleBusy(true);
@@ -189,9 +182,9 @@ export function SocialInboxView({
       const updated = await claimUserHandle(user, handleDraft);
       onProfileUpdated(updated);
       setHandleDraft(updated.handle);
-      setHandleMsg(`Claimed @${updated.handle}`);
+      setHandleMsg(t('profile.handleClaimed', { handle: updated.handle }));
     } catch (err) {
-      setHandleMsg(err instanceof Error ? err.message : 'Could not save handle.');
+      setHandleMsg(localizeError(err, 'profile.handleSaveError'));
     } finally {
       setHandleBusy(false);
     }
@@ -207,16 +200,25 @@ export function SocialInboxView({
       const res = await sendFriendRequestByHandle(profile, friendHandleInput);
       setFriendHandleInput('');
       if (res.status === 'already_friends') {
-        setFriendFeedback({ kind: 'ok', text: `You and ${res.target.displayName} are now friends!` });
+        setFriendFeedback({
+          kind: 'ok',
+          text: t('inbox.alreadyFriendsMsg', { name: res.target.displayName }),
+        });
       } else if (res.status === 'already_pending') {
-        setFriendFeedback({ kind: 'ok', text: `Friend request to @${res.target.handle} is already pending.` });
+        setFriendFeedback({
+          kind: 'ok',
+          text: t('inbox.alreadyPendingMsg', { handle: res.target.handle }),
+        });
       } else {
-        setFriendFeedback({ kind: 'ok', text: `Friend request sent to ${res.target.displayName}!` });
+        setFriendFeedback({
+          kind: 'ok',
+          text: t('inbox.requestSentMsg', { name: res.target.displayName }),
+        });
       }
     } catch (err) {
       setFriendFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Could not send friend request.',
+        text: localizeError(err, 'inbox.requestError'),
       });
     } finally {
       setFriendBusy(false);
@@ -242,8 +244,8 @@ export function SocialInboxView({
       if (typeof navigator !== 'undefined' && navigator.share) {
         try {
           await navigator.share({
-            title: 'Add me on Tessera',
-            text: `Connect with me (@${profile.handle}) on Tessera so we can send each other Mystery Photo Puzzles!`,
+            title: t('inbox.shareInviteTitle'),
+            text: t('inbox.shareInviteText', { handle: profile.handle }),
             url,
           });
           return;
@@ -253,7 +255,7 @@ export function SocialInboxView({
       }
       await copyText('invite', url);
     } catch (err) {
-      setHandleMsg(err instanceof Error ? err.message : 'Could not prepare invite link.');
+      setHandleMsg(localizeError(err, 'inbox.prepareInviteError'));
     } finally {
       setInviteShareBusy(false);
     }
@@ -272,12 +274,12 @@ export function SocialInboxView({
 
   const visibilityLabel = (v: MysterySnapDoc['visibility']) =>
     v === 'friends_only'
-      ? 'Friends Only'
+      ? t('inbox.visFriends')
       : v === 'invite_link'
-        ? 'Snap Invite'
+        ? t('inbox.visInvite')
         : v === 'passcode_link'
-          ? 'Passcode'
-          : 'Public Link';
+          ? t('inbox.visPasscode')
+          : t('inbox.visPublic');
 
   const handleCopySentSnapLink = async (snap: MysterySnapDoc) => {
     try {
@@ -293,7 +295,7 @@ export function SocialInboxView({
   };
 
   return (
-    <section className="social-inbox-layout" aria-label="Mystery Snap Inbox and Friends">
+    <section className="social-inbox-layout" aria-label={t('inbox.aria')}>
       {/* Left Column: Incoming Friend Invite (when arriving via link) + Mystery Inbox + Sent History */}
       <div className="social-col-main">
         {pendingInvite && (
@@ -312,8 +314,8 @@ export function SocialInboxView({
                 </div>
                 <span className="snap-inbox-sub">
                   {pendingInvite.inviteToken
-                    ? 'Invited you to connect as friends on Tessera so you can share private Mystery Snaps.'
-                    : 'Shared their Tessera handle with you. Send a friend request to connect.'}
+                    ? t('inbox.inviteBannerTokenSub')
+                    : t('inbox.inviteBannerLegacySub')}
                 </span>
               </div>
             </div>
@@ -328,10 +330,10 @@ export function SocialInboxView({
                 <Check size={14} />
                 <span>
                   {pendingInviteBusy
-                    ? 'Connecting…'
+                    ? t('inbox.connecting')
                     : pendingInvite.inviteToken
-                      ? 'Accept Invite'
-                      : 'Send Friend Request'}
+                      ? t('inbox.acceptInvite')
+                      : t('inbox.sendFriendRequest')}
                 </span>
               </button>
               <button
@@ -342,7 +344,7 @@ export function SocialInboxView({
                 onClick={onDeclinePendingInvite}
               >
                 <X size={14} />
-                <span>{pendingInvite.inviteToken ? 'Decline' : 'Dismiss'}</span>
+                <span>{pendingInvite.inviteToken ? t('common.decline') : t('common.dismiss')}</span>
               </button>
             </div>
           </div>
@@ -352,7 +354,7 @@ export function SocialInboxView({
           <div className="social-card-header">
             <div className="social-card-title">
               <Sparkles size={16} />
-              <h2>Mystery Inbox</h2>
+              <h2>{t('inbox.mysteryInboxTitle')}</h2>
               {receivedSnaps.length > 0 && (
                 <span className="nav-count-badge">{receivedSnaps.length}</span>
               )}
@@ -361,7 +363,7 @@ export function SocialInboxView({
 
           {receivedSnaps.length === 0 ? (
             <div className="social-empty-box">
-              <p>No Mystery Snaps waiting right now. Add a friend or send one from New Puzzle!</p>
+              <p>{t('inbox.mysteryInboxEmpty')}</p>
             </div>
           ) : (
             <div className="snap-envelope-list">
@@ -376,8 +378,8 @@ export function SocialInboxView({
                       <span className="snap-meta-time">{formatRelativeTime(snap.createdAt)}</span>
                     </div>
                     <span className="snap-inbox-sub">
-                      {snap.pieceCount} pieces ({snap.cols}×{snap.rows})
-                      {snap.rotationEnabled ? ' · 90° Spin' : ' · Upright'}
+                      {snap.pieceCount} {t('common.piecePlural')} ({snap.cols}×{snap.rows})
+                      {snap.rotationEnabled ? ` · ${t('common.spin90')}` : ` · ${t('common.upright')}`}
                       {snap.teaserHint ? ` · “${snap.teaserHint}”` : ''}
                     </span>
                   </div>
@@ -386,7 +388,7 @@ export function SocialInboxView({
                     className="btn-primary-warm snap-open-btn"
                     onClick={() => onOpenSnap(snap)}
                   >
-                    Unwrap
+                    {t('inbox.unwrapBtn')}
                   </button>
                 </div>
               ))}
@@ -399,13 +401,13 @@ export function SocialInboxView({
           <div className="social-card-header">
             <div className="social-card-title">
               <Send size={15} />
-              <h2>Sent Snaps</h2>
+              <h2>{t('inbox.sentSnapsTitle')}</h2>
             </div>
           </div>
 
           {sentSnaps.length === 0 ? (
             <div className="social-empty-box">
-              <p>Snaps you send will show up here so you can copy links or unsend them anytime.</p>
+              <p>{t('inbox.sentSnapsEmpty')}</p>
             </div>
           ) : (
             <div className="snap-sent-list">
@@ -420,16 +422,18 @@ export function SocialInboxView({
                           <span>{visibilityLabel(snap.visibility)}</span>
                         </span>
                         <span className="snap-meta-time">
-                          {snap.pieceCount} pcs · {formatRelativeTime(snap.createdAt)}
-                          {expired ? ' · Expired' : ''}
+                          {snap.pieceCount} {t('common.pcsShort')} · {formatRelativeTime(snap.createdAt)}
+                          {expired ? ` · ${t('inbox.expiredTag')}` : ''}
                         </span>
                       </div>
                       <span className="snap-sent-dest">
                         {snap.visibility === 'friends_only'
-                          ? `To: ${snap.recipientNames.join(', ') || 'Friends'}`
+                          ? t('inbox.sentTo', {
+                              names: snap.recipientNames.join(', ') || t('common.friend'),
+                            })
                           : snap.visibility === 'invite_link'
-                            ? snap.teaserHint || 'Snap + Friend Invite link'
-                            : snap.teaserHint || 'Mystery link drop'}
+                            ? snap.teaserHint || t('inbox.sentInviteFallback')
+                            : snap.teaserHint || t('inbox.sentLinkFallback')}
                       </span>
                       {idx < 15 && <SentSnapActivity snapId={snap.id} />}
                     </div>
@@ -442,20 +446,20 @@ export function SocialInboxView({
                           onClick={() => void handleCopySentSnapLink(snap)}
                           title={
                             snap.visibility === 'invite_link'
-                              ? 'Copy Snap Invite link'
-                              : 'Copy Snap link'
+                              ? t('inbox.copySnapInviteTitle')
+                              : t('inbox.copySnapLinkTitle')
                           }
                         >
                           {copiedId === snap.id ? <Check size={14} /> : <Copy size={14} />}
-                          <span>{copiedId === snap.id ? 'Copied' : 'Link'}</span>
+                          <span>{copiedId === snap.id ? t('common.copied') : t('common.link')}</span>
                         </button>
                       )}
                       <button
                         type="button"
                         className="btn-ghost-sm is-danger"
                         onClick={() => void deleteMysterySnap(snap.id)}
-                        title="Unsend and delete this Snap permanently"
-                        aria-label="Unsend Snap"
+                        title={t('inbox.unsendTitle')}
+                        aria-label={t('inbox.unsendAria')}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -474,18 +478,16 @@ export function SocialInboxView({
           <div className="social-card-header">
             <div className="social-card-title">
               <UserCheck size={16} />
-              <h2>Your Friend Handle</h2>
+              <h2>{t('inbox.yourHandleTitle')}</h2>
             </div>
           </div>
-          <p className="social-card-sub">
-            Claim a handle so friends can add you without sharing your email.
-          </p>
+          <p className="social-card-sub">{t('inbox.yourHandleSub')}</p>
           <form className="social-inline-form" onSubmit={(e) => void handleSaveHandle(e)}>
             <input
               type="text"
               id="input-my-handle"
               className="snap-text-input"
-              placeholder="e.g. puzzle_pal"
+              placeholder={t('profile.handlePlaceholder')}
               value={handleDraft}
               onChange={(e) => setHandleDraft(e.target.value)}
               maxLength={24}
@@ -496,7 +498,7 @@ export function SocialInboxView({
               className="btn-primary-warm"
               disabled={handleBusy}
             >
-              {profile?.handle ? 'Update' : 'Claim'}
+              {profile?.handle ? t('common.update') : t('common.claim')}
             </button>
           </form>
           {handleMsg && <span className="social-helper-msg">{handleMsg}</span>}
@@ -512,10 +514,10 @@ export function SocialInboxView({
               {copiedId === 'invite' ? <Check size={14} /> : <Share2 size={14} />}
               <span>
                 {inviteShareBusy
-                  ? 'Preparing invite link…'
+                  ? t('inbox.preparingInvite')
                   : copiedId === 'invite'
-                    ? 'Invite link copied!'
-                    : `Share Invite Link (@${profile.handle})`}
+                    ? t('inbox.inviteLinkCopied')
+                    : t('inbox.shareInviteLink', { handle: profile.handle })}
               </span>
             </button>
           )}
@@ -525,7 +527,7 @@ export function SocialInboxView({
           <div className="social-card-header">
             <div className="social-card-title">
               <Users size={16} />
-              <h2>Friends ({acceptedFriends.length})</h2>
+              <h2>{t('inbox.friendsTitle', { count: acceptedFriends.length })}</h2>
             </div>
           </div>
 
@@ -534,7 +536,7 @@ export function SocialInboxView({
               type="text"
               id="input-add-friend-handle"
               className="snap-text-input"
-              placeholder="Add by @handle…"
+              placeholder={t('inbox.addByHandlePlaceholder')}
               value={friendHandleInput}
               onChange={(e) => setFriendHandleInput(e.target.value)}
               maxLength={25}
@@ -546,7 +548,7 @@ export function SocialInboxView({
               disabled={friendBusy || !friendHandleInput.trim()}
             >
               <UserPlus size={14} />
-              <span>Add</span>
+              <span>{t('common.add')}</span>
             </button>
           </form>
 
@@ -559,7 +561,7 @@ export function SocialInboxView({
           {/* Incoming Friend Requests */}
           {incomingRequests.length > 0 && (
             <div className="friend-section">
-              <span className="section-eyebrow">Friend Requests</span>
+              <span className="section-eyebrow">{t('inbox.friendRequests')}</span>
               {incomingRequests.map(({ record, peer }) => (
                 <div key={record.id} className="friend-row">
                   <div className="friend-row-info">
@@ -574,13 +576,13 @@ export function SocialInboxView({
                         profile && void acceptFriendRequest(record.id, profile, record.createdAt)
                       }
                     >
-                      Accept
+                      {t('common.accept')}
                     </button>
                     <button
                       type="button"
                       className="btn-ghost-sm"
                       onClick={() => void removeFriendship(record.id)}
-                      aria-label="Decline request"
+                      aria-label={t('inbox.declineRequestAria')}
                     >
                       <X size={14} />
                     </button>
@@ -612,14 +614,14 @@ export function SocialInboxView({
                       }
                     >
                       <Send size={13} />
-                      <span>Snap</span>
+                      <span>{t('inbox.snapBtn')}</span>
                     </button>
                     <button
                       type="button"
                       className="btn-ghost-sm is-danger"
                       onClick={() => void removeFriendship(record.id)}
-                      title="Remove friend"
-                      aria-label={`Remove ${peer.displayName}`}
+                      title={t('inbox.removeFriendTitle')}
+                      aria-label={t('inbox.removeFriendAria', { name: peer.displayName })}
                     >
                       <X size={14} />
                     </button>
@@ -628,15 +630,13 @@ export function SocialInboxView({
               ))}
             </div>
           ) : (
-            <p className="social-card-sub">
-              Add friends to exchange private Friends-Only Mystery Snaps.
-            </p>
+            <p className="social-card-sub">{t('inbox.noFriendsHint')}</p>
           )}
 
           {/* Pending Outgoing Requests */}
           {outgoingRequests.length > 0 && (
             <div className="friend-section">
-              <span className="section-eyebrow">Pending Sent</span>
+              <span className="section-eyebrow">{t('inbox.pendingSent')}</span>
               {outgoingRequests.map(({ record, peer }) => (
                 <div key={record.id} className="friend-row is-muted">
                   <div className="friend-row-info">
@@ -648,7 +648,7 @@ export function SocialInboxView({
                     className="btn-ghost-sm"
                     onClick={() => void removeFriendship(record.id)}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </div>
               ))}

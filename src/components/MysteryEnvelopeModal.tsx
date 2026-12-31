@@ -13,6 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import { isSnapExpired } from '../storage/snaps';
 import type { MysterySnapDoc } from '../types/social';
 import type { AuthScreenMode } from './AuthScreen';
@@ -48,6 +49,7 @@ export function MysteryEnvelopeModal({
   onSignInToUnwrap,
   onClose,
 }: MysteryEnvelopeModalProps) {
+  const { t } = useI18n();
   const [passcode, setPasscode] = useState('');
 
   const expired = snap ? isSnapExpired(snap) : false;
@@ -61,12 +63,12 @@ export function MysteryEnvelopeModal({
 
   const visibilityBadge = snap
     ? snap.visibility === 'friends_only'
-      ? { icon: <Users size={13} />, label: 'Private · Friends Only' }
+      ? { icon: <Users size={13} />, label: t('envelope.badgeFriends') }
       : snap.visibility === 'invite_link'
-        ? { icon: <UserPlus size={13} />, label: 'Mystery Snap + Friend Invite' }
+        ? { icon: <UserPlus size={13} />, label: t('envelope.badgeInvite') }
         : snap.visibility === 'passcode_link'
-          ? { icon: <KeyRound size={13} />, label: 'Passcode Protected · E2E Encrypted' }
-          : { icon: <Globe size={13} />, label: 'Shared Mystery Link' }
+          ? { icon: <KeyRound size={13} />, label: t('envelope.badgePasscode') }
+          : { icon: <Globe size={13} />, label: t('envelope.badgePublic') }
     : null;
 
   const triggerSignInToUnwrap = (mode: AuthScreenMode) => {
@@ -75,14 +77,14 @@ export function MysteryEnvelopeModal({
   };
 
   return (
-    <div className="modal-backdrop is-envelope" role="dialog" aria-modal="true" aria-label="Mystery Snap Envelope">
+    <div className="modal-backdrop is-envelope" role="dialog" aria-modal="true" aria-label={t('envelope.dialogAria')}>
       <div className="mystery-envelope-card">
         <button
           type="button"
           className="modal-close-btn is-floating"
           onClick={onClose}
           disabled={unlocking}
-          aria-label="Close envelope"
+          aria-label={t('envelope.closeAria')}
         >
           <X size={18} />
         </button>
@@ -92,19 +94,16 @@ export function MysteryEnvelopeModal({
             <div className="envelope-seal">
               <Sparkles size={28} />
             </div>
-            <h2>Opening Mystery Snap…</h2>
-            <p>Checking access & fetching puzzle metadata.</p>
+            <h2>{t('envelope.openingHeading')}</h2>
+            <p>{t('envelope.openingSub')}</p>
           </div>
         ) : requiresSignIn && !user ? (
           <div className="envelope-state-block">
             <div className="envelope-seal is-locked">
               <Lock size={28} />
             </div>
-            <h2>Private Mystery Snap</h2>
-            <p>
-              This Snap is restricted to invited friends. Sign in with Google to verify your
-              account and unwrap it.
-            </p>
+            <h2>{t('envelope.privateHeading')}</h2>
+            <p>{t('envelope.privateSub')}</p>
             <button
               type="button"
               id="btn-envelope-signin"
@@ -112,7 +111,7 @@ export function MysteryEnvelopeModal({
               onClick={() => triggerSignInToUnwrap('login')}
             >
               <LogIn size={16} />
-              <span>Sign In with Google</span>
+              <span>{t('envelope.signInGoogle')}</span>
             </button>
           </div>
         ) : loadError || !snap || expired ? (
@@ -120,14 +119,14 @@ export function MysteryEnvelopeModal({
             <div className="envelope-seal is-error">
               <AlertTriangle size={26} />
             </div>
-            <h2>{expired ? 'This Snap Has Expired' : 'Snap Unavailable'}</h2>
+            <h2>{expired ? t('envelope.expiredHeading') : t('envelope.unavailableHeading')}</h2>
             <p>
               {expired
-                ? 'The sender set this Mystery Snap to expire automatically.'
-                : loadError || 'This Mystery Snap may have been unsent or is private to other friends.'}
+                ? t('envelope.expiredSub')
+                : loadError || t('envelope.unavailableSub')}
             </p>
             <button type="button" className="btn-secondary-soft" onClick={onClose}>
-              Back to Tessera Studio
+              {t('envelope.backToStudio')}
             </button>
           </div>
         ) : (
@@ -160,15 +159,13 @@ export function MysteryEnvelopeModal({
             )}
 
             <h2 className="envelope-heading">
-              {snap.senderName} sent you a Mystery Snap
+              {t('envelope.sentByHeading', { name: snap.senderName })}
             </h2>
 
             {snap.teaserHint ? (
               <p className="envelope-teaser">“{snap.teaserHint}”</p>
             ) : (
-              <p className="envelope-teaser">
-                Piece the puzzle together blind to reveal what they sent!
-              </p>
+              <p className="envelope-teaser">{t('envelope.defaultTeaser')}</p>
             )}
 
             <div className="envelope-meta-pills">
@@ -180,28 +177,30 @@ export function MysteryEnvelopeModal({
               <span className="envelope-pill">
                 <Grid3x3 size={13} />
                 <span>
-                  {snap.pieceCount} pieces ({snap.cols}×{snap.rows})
+                  {snap.pieceCount} {t('common.piecePlural')} ({snap.cols}×{snap.rows})
                 </span>
               </span>
               <span className="envelope-pill">
                 <RotateCw size={13} />
-                <span>{snap.rotationEnabled ? '90° Spin' : 'Upright'}</span>
+                <span>{snap.rotationEnabled ? t('common.spin90') : t('common.upright')}</span>
               </span>
             </div>
 
             {needsPasscode && (
               <div className="envelope-passcode-box">
                 <label htmlFor="input-unlock-passcode" className="envelope-passcode-label">
-                  Enter secret passcode to decrypt
+                  {t('envelope.passcodeLabel')}
                 </label>
                 {snap.passcodeHint && (
-                  <span className="envelope-passcode-hint">Hint: {snap.passcodeHint}</span>
+                  <span className="envelope-passcode-hint">
+                    {t('envelope.passcodeHint', { hint: snap.passcodeHint })}
+                  </span>
                 )}
                 <input
                   id="input-unlock-passcode"
                   type="password"
                   className="snap-text-input"
-                  placeholder="Enter passcode…"
+                  placeholder={t('envelope.passcodePlaceholder')}
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
                   autoFocus
@@ -213,11 +212,7 @@ export function MysteryEnvelopeModal({
             {needsAccountToUnwrap ? (
               <>
                 <div className="envelope-invite-callout">
-                  <p>
-                    Create a free Tessera account with Google to connect with{' '}
-                    <strong>{snap.senderName}</strong> as friends and unwrap this mystery photo
-                    right away.
-                  </p>
+                  <p>{t('envelope.guestInviteCallout', { name: snap.senderName })}</p>
                 </div>
                 <button
                   type="button"
@@ -226,17 +221,17 @@ export function MysteryEnvelopeModal({
                   onClick={() => triggerSignInToUnwrap('signup')}
                 >
                   <UserPlus size={16} />
-                  <span>Sign up with Google & Unwrap</span>
+                  <span>{t('envelope.signUpUnwrapBtn')}</span>
                 </button>
                 <div className="envelope-auth-switch">
-                  <span>Already have an account?</span>
+                  <span>{t('auth.haveAccount')}</span>
                   <button
                     type="button"
                     id="btn-envelope-login-unwrap"
                     className="auth-inline-switch"
                     onClick={() => triggerSignInToUnwrap('login')}
                   >
-                    Log in & unwrap
+                    {t('envelope.logInUnwrapBtn')}
                   </button>
                 </div>
               </>
@@ -244,10 +239,7 @@ export function MysteryEnvelopeModal({
               <>
                 {willConnectAsFriends && (
                   <div className="envelope-invite-callout">
-                    <p>
-                      Unwrapping will also add <strong>{snap.senderName}</strong> to your friends
-                      list so you can send Snaps back & forth!
-                    </p>
+                    <p>{t('envelope.signedInConnectCallout', { name: snap.senderName })}</p>
                   </div>
                 )}
 
@@ -267,13 +259,13 @@ export function MysteryEnvelopeModal({
                   <span>
                     {unlocking
                       ? needsPasscode
-                        ? 'Decrypting & Slicing…'
+                        ? t('envelope.decryptingSlicing')
                         : willConnectAsFriends
-                          ? 'Connecting & Unwrapping…'
-                          : 'Unwrapping & Slicing…'
+                          ? t('envelope.connectingUnwrapping')
+                          : t('envelope.unwrappingSlicing')
                       : willConnectAsFriends
-                        ? `Connect with ${snap.senderName} & Unwrap`
-                        : 'Unwrap & Solve Blind'}
+                        ? t('envelope.connectUnwrapBtn', { name: snap.senderName })
+                        : t('envelope.unwrapSolveBtn')}
                   </span>
                 </button>
               </>

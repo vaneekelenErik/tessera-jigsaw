@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { BakedPuzzleAtlasResult, RotationAngle } from '../types/puzzle';
+import { useI18n } from '../i18n/I18nContext';
 
 interface FloatingPieceGhostProps {
   baked: BakedPuzzleAtlasResult;
@@ -28,6 +29,7 @@ export function FloatingPieceGhost({
   targetLabel,
   hintLabel,
 }: FloatingPieceGhostProps) {
+  const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frame = baked.frames[pieceId];
   const atlas = frame ? baked.atlases[frame.atlasIndex] : undefined;
@@ -93,7 +95,7 @@ export function FloatingPieceGhost({
         />
       </div>
       {targetLabel && (
-        <span className="floating-piece-badge">Drop into {targetLabel}</span>
+        <span className="floating-piece-badge">{t('tray.dropInto', { tray: targetLabel })}</span>
       )}
       {!targetLabel && hintLabel && (
         <span className="floating-piece-badge is-subtle">{hintLabel}</span>

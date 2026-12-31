@@ -19,6 +19,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useI18n, type TranslationKey } from '../i18n/I18nContext';
 import { computeAspectGrid } from '../engine/grid';
 import { ingestImageBlob, validateImageFile } from '../engine/imageIngestion';
 import { createMysterySnap } from '../storage/snaps';
@@ -50,13 +51,13 @@ interface SendSnapModalProps {
   onSnapCreated?: (snap: MysterySnapDoc) => void;
 }
 
-const SNAP_PIECE_PRESETS = [
-  { count: 6, label: '6', tag: 'Instant' },
-  { count: 9, label: '9', tag: 'Quick' },
-  { count: 12, label: '12', tag: 'Fun' },
-  { count: 24, label: '24', tag: 'Postcard' },
-  { count: 50, label: '50', tag: 'Challenge' },
-] as const;
+const SNAP_PIECE_PRESETS: ReadonlyArray<{ count: number; label: string; tagKey: TranslationKey }> = [
+  { count: 6, label: '6', tagKey: 'sendSnap.sizePreset6' },
+  { count: 9, label: '9', tagKey: 'sendSnap.sizePreset9' },
+  { count: 12, label: '12', tagKey: 'sendSnap.sizePreset12' },
+  { count: 24, label: '24', tagKey: 'sendSnap.sizePreset24' },
+  { count: 50, label: '50', tagKey: 'sendSnap.sizePreset50' },
+];
 
 export function SendSnapModal({
   isOpen,
@@ -75,6 +76,7 @@ export function SendSnapModal({
   onOpenFriendsTab,
   onSnapCreated,
 }: SendSnapModalProps) {
+  const { t, localizeError } = useI18n();
   const acceptedFriends = useMemo(() => {
     if (!senderProfile) return [];
     return friendships
@@ -193,7 +195,7 @@ export function SendSnapModal({
         previewUrl: processed.previewUrl,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to read that photo.');
+      setError(localizeError(err, 'studio.readImageError'));
     } finally {
       setPickingPhoto(false);
     }
@@ -203,7 +205,7 @@ export function SendSnapModal({
     setSelectedFriendUids((prev) => {
       if (prev.includes(uid)) return prev.filter((id) => id !== uid);
       if (prev.length >= 7) {
-        setError('You can send a private Friends-Only Snap to up to 7 friends at once.');
+        setError(t('sendSnap.maxFriendsErr'));
         return prev;
       }
       setError(null);
@@ -214,26 +216,26 @@ export function SendSnapModal({
   const handleSend = async () => {
     setError(null);
     if (!effectiveBlob) {
-      setError('Take or choose a photo first to send your Mystery Snap.');
+      setError(t('sendSnap.noPhotoErr'));
       return;
     }
     if (visibility === 'friends_only' && selectedFriendUids.length === 0) {
-      setError('Pick at least one friend, or switch to Snap Invite / Passcode Link / Public Link.');
+      setError(t('sendSnap.noFriendSelectedErr'));
       return;
     }
     if (visibility === 'invite_link' && !senderProfile.handle) {
-      setError('Claim your @handle first so your Snap Invite can automatically connect you as friends.');
+      setError(t('sendSnap.noHandleErr'));
       return;
     }
     if (visibility === 'passcode_link' && passcode.trim().length < 4) {
-      setError('Enter a secret passcode (at least 4 characters) to encrypt this Snap.');
+      setError(t('sendSnap.passcodeShortErr'));
       return;
     }
 
     setSending(true);
     try {
       const recipientNames = selectedFriendUids.map(
-        (uid) => acceptedFriends.find((f) => f.uid === uid)?.displayName ?? 'Friend'
+        (uid) => acceptedFriends.find((f) => f.uid === uid)?.displayName ?? t('common.friend')
       );
 
       const res = await createMysterySnap({
@@ -260,11 +262,7 @@ export function SendSnapModal({
       });
       onSnapCreated?.(res.snap);
     } catch (err) {
-      setError(
-        err instanceof Error && !err.message.startsWith('{')
-          ? err.message
-          : 'Could not send this Mystery Snap right now. Please try again.'
-      );
+      setError(localizeError(err, 'sendSnap.sendFailedErr'));
     } finally {
       setSending(false);
     }
@@ -288,16 +286,19 @@ export function SendSnapModal({
     }
     const text =
       createdResult.snap.visibility === 'invite_link'
-        ? `${senderProfile.displayName} sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Create a free account to connect as friends and unwrap it.`
+        ? t('sendSnap.shareTextInvite', {
+            name: senderProfile.displayName,
+            count: createdResult.snap.pieceCount,
+          })
         : createdResult.snap.visibility === 'passcode_link'
-          ? `I sent you a locked ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Ask me for the secret passcode to unlock and solve it.`
-          : `I sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Piece it together to see what I sent.`;
+          ? t('sendSnap.shareTextPasscode', { count: createdResult.snap.pieceCount })
+          : t('sendSnap.shareTextPublic', { count: createdResult.snap.pieceCount });
     try {
       await navigator.share({
         title:
           createdResult.snap.visibility === 'invite_link'
-            ? 'Tessera Mystery Snap Invite'
-            : 'Tessera Mystery Snap',
+            ? t('sendSnap.shareTitleInvite')
+            : t('sendSnap.shareTitleDefault'),
         text,
         url: createdResult.shareUrl,
       });
@@ -315,7 +316,7 @@ export function SendSnapModal({
     if (!user || handleClaimBusy) return;
     setHandleClaimError(null);
     if (!isValidHandle(handleDraft)) {
-      setHandleClaimError('Use 3–24 characters (letters, numbers, _ or -).');
+      setHandleClaimError(t('sendSnap.handleInvalid'));
       return;
     }
     setHandleClaimBusy(true);
@@ -324,7 +325,7 @@ export function SendSnapModal({
       onProfileUpdated?.(updated);
       setHandleDraft(updated.handle);
     } catch (err) {
-      setHandleClaimError(err instanceof Error ? err.message : 'Could not save handle.');
+      setHandleClaimError(localizeError(err, 'profile.handleSaveError'));
     } finally {
       setHandleClaimBusy(false);
     }
@@ -335,7 +336,7 @@ export function SendSnapModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Send Mystery Snap"
+      aria-label={t('sendSnap.dialogAria')}
       onClick={(e) => {
         if (e.target === e.currentTarget && !sending && !handleClaimBusy) onClose();
       }}
@@ -368,29 +369,29 @@ export function SendSnapModal({
             <span className="send-snap-badge">
               {needsOneTimeHandle ? (
                 <>
-                  <AtSign size={13} /> One-Time Setup
+                  <AtSign size={13} /> {t('sendSnap.badgeOneTime')}
                 </>
               ) : (
                 <>
                   <Sparkles size={13} />{' '}
                   {replyTarget
                     ? isReplyFlow
-                      ? `Replying to ${replyTarget.name}`
-                      : `Snap to ${replyTarget.name}`
-                    : 'Mystery Snap'}
+                      ? t('sendSnap.badgeReplying', { name: replyTarget.name })
+                      : t('sendSnap.badgeTo', { name: replyTarget.name })
+                    : t('sendSnap.badgeDefault')}
                 </>
               )}
             </span>
             <h2>
               {createdResult
-                ? 'Snap Ready to Solve!'
+                ? t('sendSnap.titleReady')
                 : needsOneTimeHandle
-                  ? 'Pick your @handle'
+                  ? t('sendSnap.titleHandle')
                   : replyTarget && isReplyFlow
-                    ? `Send One Back to ${replyTarget.name}`
+                    ? t('sendSnap.titleReply', { name: replyTarget.name })
                     : replyTarget
-                      ? `Send a Snap to ${replyTarget.name}`
-                      : 'Send as Mystery Puzzle'}
+                      ? t('sendSnap.titleToFriend', { name: replyTarget.name })
+                      : t('sendSnap.titleDefault')}
             </h2>
           </div>
           <button
@@ -398,7 +399,7 @@ export function SendSnapModal({
             className="modal-close-btn"
             onClick={onClose}
             disabled={sending || handleClaimBusy}
-            aria-label="Close"
+            aria-label={t('common.close')}
           >
             <X size={18} />
           </button>
@@ -412,32 +413,25 @@ export function SendSnapModal({
 
             {createdResult.snap.visibility === 'friends_only' ? (
               <p className="send-snap-success-copy">
-                Sent privately to{' '}
-                <strong>{createdResult.snap.recipientNames.join(', ')}</strong>. It’s waiting in
-                their Tessera Inbox — nobody else can open it, even with the link.
+                {t('sendSnap.successFriendsBefore')}{' '}
+                <strong>{createdResult.snap.recipientNames.join(', ')}</strong>
+                {t('sendSnap.successFriendsAfter')}
               </p>
             ) : createdResult.snap.visibility === 'invite_link' ? (
               <p className="send-snap-success-copy">
-                Share this <strong>Snap Invite</strong> link with anyone new! When they sign in
-                with Google, you’ll automatically become friends and they’ll unwrap your{' '}
-                <strong>{createdResult.snap.pieceCount}-piece</strong> Mystery Snap right away.
+                {t('sendSnap.successInvite', { count: createdResult.snap.pieceCount })}
               </p>
             ) : createdResult.snap.visibility === 'passcode_link' ? (
               <>
-                <p className="send-snap-success-copy">
-                  Your photo is <strong>end-to-end encrypted</strong> with your passcode. Share the
-                  link below, then tell your friend the secret code separately!
-                </p>
+                <p className="send-snap-success-copy">{t('sendSnap.successPasscode')}</p>
                 <div className="snap-passcode-summary">
-                  <span>Secret passcode:</span>
+                  <span>{t('sendSnap.secretPasscodeLabel')}</span>
                   <strong className="mono-num">{createdResult.usedPasscode}</strong>
                 </div>
               </>
             ) : (
               <p className="send-snap-success-copy">
-                Anyone with this spoiler-free link can piece your{' '}
-                <strong>{createdResult.snap.pieceCount}-piece</strong> puzzle together to reveal
-                your photo.
+                {t('sendSnap.successPublic', { count: createdResult.snap.pieceCount })}
               </p>
             )}
 
@@ -447,7 +441,7 @@ export function SendSnapModal({
                 readOnly
                 value={createdResult.shareUrl}
                 className="snap-share-url-input mono-num"
-                aria-label="Shareable Mystery Snap link"
+                aria-label={t('sendSnap.shareUrlAria')}
                 onFocus={(e) => e.currentTarget.select()}
               />
               <button
@@ -457,13 +451,13 @@ export function SendSnapModal({
                 onClick={() => void handleCopyLink()}
               >
                 {copied ? <Check size={15} /> : <Copy size={15} />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
+                <span>{copied ? t('common.copied') : t('common.copy')}</span>
               </button>
             </div>
 
             <div className="send-snap-footer">
               <button type="button" className="btn-secondary-soft" onClick={onClose}>
-                Done
+                {t('common.done')}
               </button>
               <button
                 type="button"
@@ -474,8 +468,8 @@ export function SendSnapModal({
                 <Share2 size={15} />
                 <span>
                   {createdResult.snap.visibility === 'invite_link'
-                    ? 'Share Snap Invite'
-                    : 'Share Link'}
+                    ? t('sendSnap.shareSnapInviteBtn')
+                    : t('sendSnap.shareLinkBtn')}
                 </span>
               </button>
             </div>
@@ -487,11 +481,7 @@ export function SendSnapModal({
             onSubmit={(e) => void handleClaimAndContinue(e)}
           >
             <div className="snap-handle-onboard-box">
-              <p className="snap-handle-onboard-copy">
-                Choose a unique handle before sending your first Mystery Snap. Friends will see your{' '}
-                <strong>@handle</strong> instead of your email, and you can change it anytime under{' '}
-                <strong>Profile</strong>.
-              </p>
+              <p className="snap-handle-onboard-copy">{t('sendSnap.handleOnboardCopy')}</p>
 
               <div className="snap-input-wrap">
                 <AtSign size={15} className="snap-input-icon" />
@@ -499,7 +489,7 @@ export function SendSnapModal({
                   type="text"
                   id="input-snap-claim-handle"
                   className="snap-text-input has-icon"
-                  placeholder="e.g. puzzle_pal"
+                  placeholder={t('profile.handlePlaceholder')}
                   value={handleDraft}
                   onChange={(e) => setHandleDraft(e.target.value)}
                   maxLength={24}
@@ -508,9 +498,7 @@ export function SendSnapModal({
                 />
               </div>
 
-              <span className="snap-handle-hint">
-                3–24 characters · letters, numbers, underscores or hyphens
-              </span>
+              <span className="snap-handle-hint">{t('sendSnap.handleHint')}</span>
 
               {handleClaimError && (
                 <div className="studio-alert is-error" role="alert">
@@ -527,7 +515,7 @@ export function SendSnapModal({
                 disabled={handleClaimBusy}
                 onClick={() => setHandleStepSkipped(true)}
               >
-                Skip for now
+                {t('sendSnap.skipForNow')}
               </button>
               <button
                 type="submit"
@@ -536,7 +524,7 @@ export function SendSnapModal({
                 disabled={handleClaimBusy || !handleDraft.trim()}
               >
                 <Check size={15} />
-                <span>{handleClaimBusy ? 'Claiming…' : 'Claim & Continue'}</span>
+                <span>{handleClaimBusy ? t('sendSnap.claiming') : t('sendSnap.claimContinue')}</span>
               </button>
             </div>
           </form>
@@ -548,15 +536,12 @@ export function SendSnapModal({
                 <div className="reply-photo-picker-copy">
                   <strong>
                     {pickingPhoto
-                      ? 'Preparing your photo…'
+                      ? t('sendSnap.preparingPhoto')
                       : replyTarget
-                        ? `Choose or snap a photo for ${replyTarget.name}`
-                        : 'Choose or snap a photo'}
+                        ? t('sendSnap.chooseForFriend', { name: replyTarget.name })
+                        : t('sendSnap.choosePhotoHeading')}
                   </strong>
-                  <span>
-                    We’ll cut it into a blind {gridInfo.actualCount}-piece puzzle so they have to
-                    solve it to see what you sent.
-                  </span>
+                  <span>{t('sendSnap.blindCutDesc', { count: gridInfo.actualCount })}</span>
                 </div>
                 <div className="reply-photo-picker-actions">
                   <button
@@ -567,7 +552,7 @@ export function SendSnapModal({
                     onClick={() => cameraInputRef.current?.click()}
                   >
                     <Camera size={15} />
-                    <span>Take Photo</span>
+                    <span>{t('studio.takePhoto')}</span>
                   </button>
                   <button
                     type="button"
@@ -577,7 +562,7 @@ export function SendSnapModal({
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Upload size={15} />
-                    <span>Choose Photo</span>
+                    <span>{t('studio.choosePhoto')}</span>
                   </button>
                 </div>
               </div>
@@ -586,15 +571,18 @@ export function SendSnapModal({
                 {effectivePreviewUrl && (
                   <img
                     src={effectivePreviewUrl}
-                    alt="Mystery Snap preview"
+                    alt={t('sendSnap.previewAlt')}
                     className="send-snap-mini-thumb"
                   />
                 )}
                 <div className="send-snap-mini-meta">
-                  <strong>Blind Reveal Puzzle</strong>
+                  <strong>{t('sendSnap.blindTitle')}</strong>
                   <span>
-                    {gridInfo.actualCount} pieces ({gridInfo.cols}×{gridInfo.rows}) · Reference
-                    Peek hidden until solved
+                    {t('sendSnap.blindSub', {
+                      count: gridInfo.actualCount,
+                      cols: gridInfo.cols,
+                      rows: gridInfo.rows,
+                    })}
                   </span>
                 </div>
                 <button
@@ -603,15 +591,15 @@ export function SendSnapModal({
                   disabled={pickingPhoto || sending}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  Change
+                  {t('common.change')}
                 </button>
               </div>
             )}
 
             {/* 1. Privacy & Access Control Selector */}
             <div className="snap-field-group">
-              <span className="snap-field-label">Who can open this Snap?</span>
-              <div className="snap-visibility-grid" role="radiogroup" aria-label="Snap privacy mode">
+              <span className="snap-field-label">{t('sendSnap.whoCanOpen')}</span>
+              <div className="snap-visibility-grid" role="radiogroup" aria-label={t('sendSnap.privacyAria')}>
                 <button
                   type="button"
                   id="btn-vis-friends"
@@ -621,8 +609,8 @@ export function SendSnapModal({
                   onClick={() => setVisibility('friends_only')}
                 >
                   <Users size={16} />
-                  <strong>Friends Only</strong>
-                  <span>Locked to chosen accounts</span>
+                  <strong>{t('sendSnap.visFriendsTitle')}</strong>
+                  <span>{t('sendSnap.visFriendsSub')}</span>
                 </button>
                 <button
                   type="button"
@@ -633,8 +621,8 @@ export function SendSnapModal({
                   onClick={() => setVisibility('invite_link')}
                 >
                   <UserPlus size={16} />
-                  <strong>Snap Invite</strong>
-                  <span>Friend invite + Snap</span>
+                  <strong>{t('sendSnap.visInviteTitle')}</strong>
+                  <span>{t('sendSnap.visInviteSub')}</span>
                 </button>
                 <button
                   type="button"
@@ -645,8 +633,8 @@ export function SendSnapModal({
                   onClick={() => setVisibility('passcode_link')}
                 >
                   <KeyRound size={16} />
-                  <strong>Passcode Link</strong>
-                  <span>AES-256 encrypted link</span>
+                  <strong>{t('sendSnap.visPasscodeTitle')}</strong>
+                  <span>{t('sendSnap.visPasscodeSub')}</span>
                 </button>
                 <button
                   type="button"
@@ -657,8 +645,8 @@ export function SendSnapModal({
                   onClick={() => setVisibility('public_link')}
                 >
                   <Globe size={16} />
-                  <strong>Public Link</strong>
-                  <span>Anyone with link</span>
+                  <strong>{t('sendSnap.visPublicTitle')}</strong>
+                  <span>{t('sendSnap.visPublicSub')}</span>
                 </button>
               </div>
             </div>
@@ -668,7 +656,7 @@ export function SendSnapModal({
               <div className="snap-privacy-panel">
                 {acceptedFriends.length === 0 ? (
                   <div className="snap-empty-friends">
-                    <p>You haven’t added any friends yet. Try Snap Invite to send a puzzle & invite together!</p>
+                    <p>{t('sendSnap.noFriendsYet')}</p>
                     <button
                       type="button"
                       className="btn-secondary-soft"
@@ -678,7 +666,7 @@ export function SendSnapModal({
                       }}
                     >
                       <Users size={14} />
-                      <span>Add Friends in Inbox</span>
+                      <span>{t('sendSnap.addFriendsInInbox')}</span>
                     </button>
                   </div>
                 ) : (
@@ -710,10 +698,7 @@ export function SendSnapModal({
               <div className="snap-privacy-panel">
                 {!senderProfile.handle ? (
                   <div className="snap-empty-friends">
-                    <p>
-                      Claim your <strong>@handle</strong> first so friends who open this Snap
-                      Invite automatically connect with you.
-                    </p>
+                    <p>{t('sendSnap.inviteNeedHandle')}</p>
                     <button
                       type="button"
                       id="btn-invite-claim-handle"
@@ -721,17 +706,13 @@ export function SendSnapModal({
                       onClick={() => setHandleStepSkipped(false)}
                     >
                       <AtSign size={14} />
-                      <span>Claim @handle</span>
+                      <span>{t('sendSnap.claimHandleBtn')}</span>
                     </button>
                   </div>
                 ) : (
                   <div className="snap-invite-info">
                     <UserPlus size={16} />
-                    <span>
-                      Bundles this Mystery Snap with your <strong>@{senderProfile.handle}</strong>{' '}
-                      friend invite. When they sign in with Google, you instantly become friends and
-                      the puzzle opens right away.
-                    </span>
+                    <span>{t('sendSnap.inviteInfo', { handle: senderProfile.handle })}</span>
                   </div>
                 )}
               </div>
@@ -746,7 +727,7 @@ export function SendSnapModal({
                       type={showPasscode ? 'text' : 'password'}
                       id="input-snap-passcode"
                       className="snap-text-input has-icon"
-                      placeholder="Secret passcode (4–32 chars)"
+                      placeholder={t('sendSnap.passcodePlaceholder')}
                       value={passcode}
                       onChange={(e) => setPasscode(e.target.value)}
                       maxLength={32}
@@ -756,7 +737,9 @@ export function SendSnapModal({
                       type="button"
                       className="snap-input-eye"
                       onClick={() => setShowPasscode((v) => !v)}
-                      aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                      aria-label={
+                        showPasscode ? t('sendSnap.hidePasscodeAria') : t('sendSnap.showPasscodeAria')
+                      }
                     >
                       {showPasscode ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
@@ -766,7 +749,7 @@ export function SendSnapModal({
                   type="text"
                   id="input-snap-passcode-hint"
                   className="snap-text-input"
-                  placeholder="Optional passcode hint (e.g. Our dog's name)"
+                  placeholder={t('sendSnap.passcodeHintPlaceholder')}
                   value={passcodeHint}
                   onChange={(e) => setPasscodeHint(e.target.value)}
                   maxLength={100}
@@ -777,9 +760,9 @@ export function SendSnapModal({
             {/* 2. Piece Count (Quick Snap to Challenge) */}
             <div className="snap-field-group">
               <div className="snap-field-row">
-                <span className="snap-field-label">Puzzle Size</span>
+                <span className="snap-field-label">{t('sendSnap.puzzleSize')}</span>
                 <span className="grid-readout mono-num">
-                  {gridInfo.actualCount} pcs · {gridInfo.cols}×{gridInfo.rows}
+                  {gridInfo.actualCount} {t('common.pcsShort')} · {gridInfo.cols}×{gridInfo.rows}
                 </span>
               </div>
               <div className="snap-size-row">
@@ -792,7 +775,7 @@ export function SendSnapModal({
                     onClick={() => setTargetPieces(preset.count)}
                   >
                     <strong className="mono-num">{preset.label}</strong>
-                    <span>{preset.tag}</span>
+                    <span>{t(preset.tagKey)}</span>
                   </button>
                 ))}
               </div>
@@ -804,7 +787,7 @@ export function SendSnapModal({
                 type="text"
                 id="input-snap-teaser"
                 className="snap-text-input"
-                placeholder="Teaser on envelope (optional, e.g. Guess where we landed ✈️)"
+                placeholder={t('sendSnap.teaserPlaceholder')}
                 value={teaserHint}
                 onChange={(e) => setTeaserHint(e.target.value)}
                 maxLength={120}
@@ -813,7 +796,7 @@ export function SendSnapModal({
                 type="text"
                 id="input-snap-secret-caption"
                 className="snap-text-input"
-                placeholder="Secret note revealed at 100% (optional)"
+                placeholder={t('sendSnap.captionPlaceholder')}
                 value={secretCaption}
                 onChange={(e) => setSecretCaption(e.target.value)}
                 maxLength={280}
@@ -828,7 +811,7 @@ export function SendSnapModal({
                   checked={rotationEnabled}
                   onChange={(e) => setRotationEnabled(e.target.checked)}
                 />
-                <span>90° Spin</span>
+                <span>{t('common.spin90')}</span>
               </label>
               <label className="snap-checkbox-pill">
                 <input
@@ -836,14 +819,14 @@ export function SendSnapModal({
                   checked={allowBlurHint}
                   onChange={(e) => setAllowBlurHint(e.target.checked)}
                 />
-                <span>Allow 1 blurry hint</span>
+                <span>{t('sendSnap.allowBlurHint')}</span>
               </label>
-              <div className="snap-expiry-pills" role="group" aria-label="Auto-expire">
+              <div className="snap-expiry-pills" role="group" aria-label={t('sendSnap.expiryAria')}>
                 {(
                   [
-                    { id: '24h', label: '24h' },
-                    { id: '7d', label: '7d' },
-                    { id: 'never', label: 'Keep' },
+                    { id: '24h', label: t('sendSnap.expiry24h') },
+                    { id: '7d', label: t('sendSnap.expiry7d') },
+                    { id: 'never', label: t('sendSnap.expiryNever') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -871,7 +854,7 @@ export function SendSnapModal({
                 onClick={onClose}
                 disabled={sending}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -889,15 +872,15 @@ export function SendSnapModal({
                 <span>
                   {sending
                     ? visibility === 'passcode_link'
-                      ? 'Encrypting & Sending…'
-                      : 'Creating Snap…'
+                      ? t('sendSnap.encryptingSending')
+                      : t('sendSnap.creatingSnap')
                     : visibility === 'invite_link'
-                      ? 'Create Snap Invite'
+                      ? t('sendSnap.createSnapInviteBtn')
                       : replyTarget && isReplyFlow
-                        ? `Send Back to ${replyTarget.name}`
+                        ? t('sendSnap.sendBackBtn', { name: replyTarget.name })
                         : replyTarget && visibility === 'friends_only'
-                          ? `Send to ${replyTarget.name}`
-                          : 'Create Mystery Snap'}
+                          ? t('sendSnap.sendToBtn', { name: replyTarget.name })
+                          : t('sendSnap.createMysterySnapBtn')}
                 </span>
               </button>
             </div>

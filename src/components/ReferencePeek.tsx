@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, GripHorizontal, Maximize2, Minimize2, X } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 
 interface ReferencePeekProps {
   imageUrl: string;
@@ -18,6 +19,7 @@ export function ReferencePeek({
   title,
   onGhostOpacityChange,
 }: ReferencePeekProps) {
+  const { t } = useI18n();
   const [pipOpen, setPipOpen] = useState(false);
   const [pipLarge, setPipLarge] = useState(false);
   const [isHoldingGhost, setIsHoldingGhost] = useState(false);
@@ -102,13 +104,13 @@ export function ReferencePeek({
         onPointerLeave={handleThumbPointerUpOrLeave}
         onContextMenu={(e) => e.preventDefault()}
         onClick={handleThumbClick}
-        title="Hold to ghost over board · Tap for floating preview"
-        aria-label="Reference image peek: hold for board overlay or tap for preview window"
+        title={t('peek.title')}
+        aria-label={t('peek.aria')}
       >
         <img src={imageUrl} alt={title} className="reference-peek-thumb" draggable={false} />
         <span className="reference-peek-badge">
           <Eye size={11} />
-          <span className="reference-peek-label">{isHoldingGhost ? 'Peeking' : 'Peek'}</span>
+          <span className="reference-peek-label">{isHoldingGhost ? t('peek.peeking') : t('peek.peek')}</span>
         </span>
       </button>
 
@@ -133,14 +135,14 @@ export function ReferencePeek({
             >
               <span className="reference-pip-title">
                 <GripHorizontal size={14} />
-                <span>Reference</span>
+                <span>{t('peek.reference')}</span>
               </span>
               <div className="reference-pip-actions">
                 <button
                   type="button"
                   className="tray-mini-btn"
                   onClick={() => setPipLarge((v) => !v)}
-                  aria-label={pipLarge ? 'Shrink reference preview' : 'Enlarge reference preview'}
+                  aria-label={pipLarge ? t('peek.shrinkAria') : t('peek.enlargeAria')}
                 >
                   {pipLarge ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
                 </button>
@@ -148,7 +150,7 @@ export function ReferencePeek({
                   type="button"
                   className="tray-mini-btn"
                   onClick={() => setPipOpen(false)}
-                  aria-label="Close reference preview"
+                  aria-label={t('peek.closeAria')}
                 >
                   <X size={14} />
                 </button>

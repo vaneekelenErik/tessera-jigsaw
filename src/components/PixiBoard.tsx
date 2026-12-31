@@ -32,6 +32,7 @@ import {
   createFullResPieceShader,
   createPieceQuadGeometry,
 } from '../engine/pieceShader';
+import { useI18n } from '../i18n/I18nContext';
 
 export interface PixiBoardHandle {
   fitToScreen: () => void;
@@ -149,8 +150,9 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
   },
   ref
 ) {
+  const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [boardError, setBoardError] = useState<string | null>(null);
+  const [boardError, setBoardError] = useState<boolean>(false);
 
   // Live mutable refs so 60 FPS ticker & pointer handlers never stall on React re-renders
   const piecesRef = useRef<PieceState[]>(initialPieces.map((p) => ({ ...p })));
@@ -235,7 +237,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
 
     let destroyed = false;
     let activeApp: Application | null = null;
-    setBoardError(null);
+    setBoardError(false);
 
     // Textures, shaders & geometries we must explicitly destroy for iOS Safari VRAM hygiene
     const ownedBaseTextures: Texture[] = [];
@@ -1916,7 +1918,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         }
       }
 
-      setBoardError('The puzzle board could not finish loading. Reload to refresh the latest version.');
+      setBoardError(true);
     });
 
     return () => {
@@ -1956,7 +1958,7 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
       ref={hostRef}
       id="puzzle-board-canvas-host"
       className={`board-canvas-host mat-theme-${matTheme}`}
-      aria-label="Interactive jigsaw puzzle board"
+      aria-label={t('board.canvasAria')}
     >
       {boardError && (
         <div
@@ -1985,13 +1987,15 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
               alignItems: 'center',
             }}
           >
-            <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.45 }}>{boardError}</p>
+            <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.45 }}>
+              {t('board.loadError')}
+            </p>
             <button
               type="button"
               className="btn-primary-warm"
               onClick={() => window.location.reload()}
             >
-              Reload App
+              {t('board.reloadApp')}
             </button>
           </div>
         </div>

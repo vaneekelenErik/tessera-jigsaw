@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Eye,
   EyeOff,
+  Globe,
   Hand,
   Inbox,
   Lock,
@@ -20,6 +21,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import type {
   BakedPuzzleAtlasResult,
   MatTheme,
@@ -94,6 +96,7 @@ export function PuzzleWorkspace({
   onExitToLibrary,
   onReplayPuzzle,
 }: PuzzleWorkspaceProps) {
+  const { locale, setLocale, t, localizeTrayLabel } = useI18n();
   const [puzzleState, setPuzzleState] = useState<PuzzleState>(initialState);
   const [ghostOpacity, setGhostOpacity] = useState(0);
   const [muted, setMuted] = useState(() => audioEngine.isMuted());
@@ -203,10 +206,10 @@ export function PuzzleWorkspace({
   useEffect(() => {
     if (!prevSavedRef.current && isSavedToCloud) {
       setSyncStatus('saved');
-      showToast('Puzzle saved to your account');
+      showToast(t('toast.puzzleSaved'));
     }
     prevSavedRef.current = isSavedToCloud;
-  }, [isSavedToCloud, showToast]);
+  }, [isSavedToCloud, showToast, t]);
 
   // Track viewport size & orientation to enable side-docking on landscape phones, tablets, and desktop
   useEffect(() => {
@@ -352,11 +355,13 @@ export function PuzzleWorkspace({
 
   const handleReturnPieceToTray = useCallback(
     (pieceId: number, trayId: string) => {
-      const tray = stateRef.current.trays.find((t) => t.id === trayId);
-      if (tray) showToast(`Moved piece into ${tray.label}`);
+      const tray = stateRef.current.trays.find((tr) => tr.id === trayId);
+      if (tray) {
+        showToast(t('toast.movedPieceToTray', { tray: localizeTrayLabel(tray.label, tray.type) }));
+      }
       void pieceId;
     },
-    [showToast]
+    [showToast, t, localizeTrayLabel]
   );
 
   const handleDragOutPiece = useCallback(
@@ -379,7 +384,7 @@ export function PuzzleWorkspace({
   // Move piece between trays (Quick-Sort or Tray-to-Tray drag)
   const handleMovePieceToTray = useCallback(
     (pieceId: number, targetTrayId: string) => {
-      const tray = stateRef.current.trays.find((t) => t.id === targetTrayId);
+      const tray = stateRef.current.trays.find((tr) => tr.id === targetTrayId);
       commitState(
         (prev) => ({
           ...prev,
@@ -391,9 +396,11 @@ export function PuzzleWorkspace({
         }),
         true
       );
-      if (tray) showToast(`Moved piece into ${tray.label}`);
+      if (tray) {
+        showToast(t('toast.movedPieceToTray', { tray: localizeTrayLabel(tray.label, tray.type) }));
+      }
     },
-    [commitState, showToast]
+    [commitState, showToast, t, localizeTrayLabel]
   );
 
   // Create custom DIY tray
@@ -401,7 +408,7 @@ export function PuzzleWorkspace({
     (label: string, hexColor: string, iconId: string): string => {
       const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       commitState((prev) => {
-        const maxOrder = prev.trays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+        const maxOrder = prev.trays.reduce((m, tr) => Math.max(m, tr.sortOrder), 0);
         const newTray: Tray = {
           id,
           type: 'custom',
@@ -413,17 +420,17 @@ export function PuzzleWorkspace({
         };
         return { ...prev, trays: [...prev.trays, newTray] };
       });
-      showToast(`Created "${label}" tray`);
+      showToast(t('toast.createdTray', { tray: label }));
       return id;
     },
-    [commitState, showToast]
+    [commitState, showToast, t]
   );
 
   const handleRenameTray = useCallback(
     (trayId: string, nextLabel: string) => {
       commitState((prev) => ({
         ...prev,
-        trays: prev.trays.map((t) => (t.id === trayId ? { ...t, label: nextLabel } : t)),
+        trays: prev.trays.map((tr) => (tr.id === trayId ? { ...tr, label: nextLabel } : tr)),
       }));
     },
     [commitState]
@@ -432,12 +439,12 @@ export function PuzzleWorkspace({
   const handleMergeTrays = useCallback(
     (sourceTrayId: string, targetTrayId: string) => {
       if (sourceTrayId === targetTrayId) return;
-      const src = stateRef.current.trays.find((t) => t.id === sourceTrayId);
-      const dst = stateRef.current.trays.find((t) => t.id === targetTrayId);
+      const src = stateRef.current.trays.find((tr) => tr.id === sourceTrayId);
+      const dst = stateRef.current.trays.find((tr) => tr.id === targetTrayId);
       commitState(
         (prev) => ({
           ...prev,
-          trays: prev.trays.filter((t) => t.id !== sourceTrayId),
+          trays: prev.trays.filter((tr) => tr.id !== sourceTrayId),
           pieces: prev.pieces.map((p) => {
             if (p.location === 'tray' && p.trayId === sourceTrayId) {
               return { ...p, trayId: targetTrayId, lastTrayId: targetTrayId };
@@ -450,23 +457,30 @@ export function PuzzleWorkspace({
         }),
         true
       );
-      if (src && dst) showToast(`Merged "${src.label}" into "${dst.label}"`);
+      if (src && dst) {
+        showToast(
+          t('toast.mergedTrays', {
+            src: localizeTrayLabel(src.label, src.type),
+            dst: localizeTrayLabel(dst.label, dst.type),
+          })
+        );
+      }
     },
-    [commitState, showToast]
+    [commitState, showToast, t, localizeTrayLabel]
   );
 
   const handleDeleteTray = useCallback(
     (trayId: string) => {
-      const doomed = stateRef.current.trays.find((t) => t.id === trayId);
+      const doomed = stateRef.current.trays.find((tr) => tr.id === trayId);
       if (!doomed || doomed.type === 'unsorted') return;
 
       commitState(
         (prev) => {
-          let unsorted = prev.trays.find((t) => t.type === 'unsorted');
-          const nextTrays = prev.trays.filter((t) => t.id !== trayId);
+          let unsorted = prev.trays.find((tr) => tr.type === 'unsorted');
+          const nextTrays = prev.trays.filter((tr) => tr.id !== trayId);
 
           if (!unsorted) {
-            const maxOrder = nextTrays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+            const maxOrder = nextTrays.reduce((m, tr) => Math.max(m, tr.sortOrder), 0);
             unsorted = {
               id: 'sys-unsorted',
               type: 'unsorted',
@@ -496,15 +510,15 @@ export function PuzzleWorkspace({
         },
         true
       );
-      showToast(`Deleted "${doomed.label}" — pieces moved to Unsorted`);
+      showToast(t('toast.deletedTray', { tray: localizeTrayLabel(doomed.label, doomed.type) }));
     },
-    [commitState, showToast]
+    [commitState, showToast, t, localizeTrayLabel]
   );
 
   // Mid-Game Assist (PRD 3.2): Strictly processes pieces in Unsorted, never alters custom trays or board!
   const handleAutoSortUnsorted = useCallback(() => {
     const prev = stateRef.current;
-    const unsortedTray = prev.trays.find((t) => t.type === 'unsorted');
+    const unsortedTray = prev.trays.find((tr) => tr.type === 'unsorted');
     if (!unsortedTray) return;
 
     const unsortedPieces = prev.pieces.filter(
@@ -515,7 +529,7 @@ export function PuzzleWorkspace({
     const featureMap = new Map<number, PieceColorFeature>();
     for (const f of baked.colorFeatures) featureMap.set(f.pieceId, f);
 
-    const maxOrder = prev.trays.reduce((m, t) => Math.max(m, t.sortOrder), 0);
+    const maxOrder = prev.trays.reduce((m, tr) => Math.max(m, tr.sortOrder), 0);
     const result = runAdaptiveColorSort({
       pieces: unsortedPieces.map((p) => ({ id: p.id, isCorner: p.isCorner, isEdge: p.isEdge })),
       features: featureMap,
@@ -538,12 +552,19 @@ export function PuzzleWorkspace({
     );
 
     audioEngine.playQuickSortZip();
-    showToast(`Auto-sorted ${unsortedPieces.length} unsorted pieces into ${result.trays.length} trays`);
-  }, [baked.colorFeatures, commitState, showToast]);
+    showToast(
+      unsortedPieces.length === 1
+        ? t('toast.autoSortedSingular', { trays: result.trays.length })
+        : t('toast.autoSortedPlural', {
+            pieces: unsortedPieces.length,
+            trays: result.trays.length,
+          })
+    );
+  }, [baked.colorFeatures, commitState, showToast, t]);
 
   const handleExtractRemainingEdges = useCallback(() => {
     const prev = stateRef.current;
-    const unsortedTray = prev.trays.find((t) => t.type === 'unsorted');
+    const unsortedTray = prev.trays.find((tr) => tr.type === 'unsorted');
     if (!unsortedTray) return;
 
     const edgeIds = new Set(
@@ -555,7 +576,7 @@ export function PuzzleWorkspace({
 
     commitState(
       (cur) => {
-        let edgesTray = cur.trays.find((t) => t.type === 'edges');
+        let edgesTray = cur.trays.find((tr) => tr.type === 'edges');
         let nextTrays = cur.trays;
         if (!edgesTray) {
           edgesTray = {
@@ -582,8 +603,12 @@ export function PuzzleWorkspace({
     );
 
     audioEngine.playQuickSortZip();
-    showToast(`Extracted ${edgeIds.size} border pieces into Edges tray`);
-  }, [commitState, showToast]);
+    showToast(
+      edgeIds.size === 1
+        ? t('toast.extractedEdgesSingular')
+        : t('toast.extractedEdgesPlural', { count: edgeIds.size })
+    );
+  }, [commitState, showToast, t]);
 
   // Count single unattached ("loose") pieces currently sitting on the board
   const looseBoardCount = useMemo(() => {
@@ -620,7 +645,7 @@ export function PuzzleWorkspace({
     }
 
     if (looseIds.size === 0) {
-      showToast('No loose pieces on the board to put back');
+      showToast(t('toast.noLoosePieces'));
       return;
     }
 
@@ -630,10 +655,10 @@ export function PuzzleWorkspace({
     commitState(
       (prev) => {
         let nextTrays = prev.trays;
-        const validTrayIds = new Set(nextTrays.map((t) => t.id));
-        const cornersTray = nextTrays.find((t) => t.type === 'corners');
-        const edgesTray = nextTrays.find((t) => t.type === 'edges');
-        let unsortedTray = nextTrays.find((t) => t.type === 'unsorted');
+        const validTrayIds = new Set(nextTrays.map((tr) => tr.id));
+        const cornersTray = nextTrays.find((tr) => tr.type === 'corners');
+        const edgesTray = nextTrays.find((tr) => tr.type === 'edges');
+        let unsortedTray = nextTrays.find((tr) => tr.type === 'unsorted');
 
         const ensureFallbackTrayId = (): string => {
           if (unsortedTray) return unsortedTray.id;
@@ -685,10 +710,10 @@ export function PuzzleWorkspace({
     audioEngine.playQuickSortZip();
     const n = looseIds.size;
     showToast(
-      `Put ${n} ${n === 1 ? 'piece' : 'pieces'} back in ${n === 1 ? 'its tray' : 'their trays'}`,
+      n === 1 ? t('toast.returnedLooseSingular') : t('toast.returnedLoosePlural', { count: n }),
       { canUndo: true }
     );
-  }, [commitState, showToast]);
+  }, [commitState, showToast, t]);
 
   const handleUndoReturnLoose = useCallback(() => {
     const snapshot = undoReturnSnapshotRef.current;
@@ -702,8 +727,8 @@ export function PuzzleWorkspace({
       true
     );
     audioEngine.playPlaceOnTable();
-    showToast('Restored pieces to the board');
-  }, [commitState, showToast]);
+    showToast(t('toast.restoredPieces'));
+  }, [commitState, showToast, t]);
 
   const handleMatThemeChange = (matTheme: MatTheme) => {
     commitState((prev) => ({
@@ -725,8 +750,9 @@ export function PuzzleWorkspace({
 
   const hoveredTrayLabel = useMemo(() => {
     if (!boardDragOverTray || boardDragOverTray.isCluster) return null;
-    return puzzleState.trays.find((t) => t.id === boardDragOverTray.trayId)?.label ?? null;
-  }, [boardDragOverTray, puzzleState.trays]);
+    const found = puzzleState.trays.find((tr) => tr.id === boardDragOverTray.trayId);
+    return found ? localizeTrayLabel(found.label, found.type) : null;
+  }, [boardDragOverTray, puzzleState.trays, localizeTrayLabel]);
 
   const isQuickSnapNoTray = useMemo(() => {
     if (!mysteryContext) return false;
@@ -781,7 +807,7 @@ export function PuzzleWorkspace({
         <div className="mystery-top-pill" role="status">
           <Lock size={13} />
           <span>
-            Mystery Snap from <strong>{mysteryContext.snap.senderName}</strong>
+            {t('workspace.quickSnapFrom')} <strong>{mysteryContext.snap.senderName}</strong>
             {mysteryContext.snap.teaserHint ? ` · “${mysteryContext.snap.teaserHint}”` : ''}
           </span>
         </div>
@@ -792,11 +818,11 @@ export function PuzzleWorkspace({
         <div className="mystery-blur-hint-overlay" role="status" aria-live="polite">
           <img
             src={imageUrl}
-            alt="Blurred color hint"
+            alt={t('workspace.blurHintAlt')}
             className="mystery-blur-hint-img"
             draggable={false}
           />
-          <span className="mystery-blur-hint-label">Color Hint (2s)</span>
+          <span className="mystery-blur-hint-label">{t('workspace.blurHintOverlayLabel')}</span>
         </div>
       )}
 
@@ -872,7 +898,7 @@ export function PuzzleWorkspace({
           clientX={boardDragOverTray.clientX}
           clientY={boardDragOverTray.clientY}
           targetLabel={boardDragOverTray.zone === 'tab' ? hoveredTrayLabel : null}
-          hintLabel={boardDragOverTray.isCluster ? 'Joined pieces stay on the board' : null}
+          hintLabel={boardDragOverTray.isCluster ? t('workspace.joinedStayOnBoard') : null}
         />
       )}
 
@@ -880,12 +906,12 @@ export function PuzzleWorkspace({
       {selectedTapPieceId !== null && !puzzleState.completed && (
         <div className="tap-place-banner" role="status">
           <Hand size={15} />
-          <span>Tap the board to place this piece</span>
+          <span>{t('workspace.tapBoardToPlace')}</span>
           <button
             type="button"
             className="tray-mini-btn"
             onClick={() => setSelectedTapPieceId(null)}
-            aria-label="Cancel piece selection"
+            aria-label={t('workspace.cancelSelectionAria')}
           >
             <X size={14} />
           </button>
@@ -909,7 +935,7 @@ export function PuzzleWorkspace({
               onClick={handleUndoReturnLoose}
             >
               <Undo2 size={13} />
-              <span>Undo</span>
+              <span>{t('common.undo')}</span>
             </button>
           )}
         </div>
@@ -927,8 +953,8 @@ export function PuzzleWorkspace({
             id="btn-back-to-studio"
             className="hud-icon-btn"
             onClick={handleBack}
-            title="Back to Studio"
-            aria-label="Back to Studio"
+            title={t('workspace.backToStudio')}
+            aria-label={t('workspace.backToStudio')}
           >
             <ArrowLeft size={17} />
           </button>
@@ -944,15 +970,19 @@ export function PuzzleWorkspace({
                   className={`hud-sync-pill is-${syncStatus}`}
                   title={
                     syncStatus === 'saving'
-                      ? 'Saving progress…'
+                      ? t('workspace.syncSavingTitle')
                       : syncStatus === 'error'
-                        ? 'Could not sync latest move — will retry on next move'
-                        : 'Progress saved to your account'
+                        ? t('workspace.syncErrorTitle')
+                        : t('workspace.syncSavedTitle')
                   }
                 >
                   <span className="hud-sync-dot" aria-hidden="true" />
                   <span className="hide-xs">
-                    {syncStatus === 'saving' ? 'Saving' : syncStatus === 'error' ? 'Paused' : 'Saved'}
+                    {syncStatus === 'saving'
+                      ? t('common.saving')
+                      : syncStatus === 'error'
+                        ? t('common.paused')
+                        : t('common.saved')}
                   </span>
                 </span>
               ) : (
@@ -961,10 +991,10 @@ export function PuzzleWorkspace({
                   id="btn-hud-save-progress"
                   className="hud-unsaved-btn"
                   onClick={() => onOpenAuth('signup')}
-                  title="Sign up or log in to save this puzzle"
+                  title={t('workspace.savePromptTitle')}
                 >
                   <span className="hud-sync-dot is-unsaved" aria-hidden="true" />
-                  <span>Save</span>
+                  <span>{t('common.save')}</span>
                 </button>
               )}
             </span>
@@ -978,8 +1008,8 @@ export function PuzzleWorkspace({
               type="button"
               className="hud-icon-btn hud-zoom-step-btn"
               onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
-              title="Zoom out (-)"
-              aria-label="Zoom out"
+              title={t('workspace.zoomOutTitle')}
+              aria-label={t('workspace.zoomOutAria')}
             >
               <Minus size={14} />
             </button>
@@ -988,8 +1018,8 @@ export function PuzzleWorkspace({
               id="btn-fit-screen"
               className="hud-zoom-readout mono-num"
               onClick={() => boardRef.current?.fitToScreen()}
-              title="Fit board to screen (0 or F)"
-              aria-label={`Fit board to screen (${zoomPercent}% zoom)`}
+              title={t('workspace.fitScreenTitle')}
+              aria-label={t('workspace.fitScreenAria', { pct: zoomPercent })}
             >
               <Maximize size={13} />
               <span className="hud-zoom-pct">{zoomPercent}%</span>
@@ -998,8 +1028,8 @@ export function PuzzleWorkspace({
               type="button"
               className="hud-icon-btn hud-zoom-step-btn"
               onClick={() => boardRef.current?.zoomBy(1.2)}
-              title="Zoom in (+)"
-              aria-label="Zoom in"
+              title={t('workspace.zoomInTitle')}
+              aria-label={t('workspace.zoomInAria')}
             >
               <Plus size={14} />
             </button>
@@ -1015,13 +1045,13 @@ export function PuzzleWorkspace({
                 className="hud-pill-btn"
                 onClick={() => {
                   boardRef.current?.tidyLoosePieces();
-                  showToast('Spread loose pieces around the edges');
+                  showToast(t('toast.spreadLoose'));
                 }}
-                title="Push loose pieces clear of connected sections"
-                aria-label="Tidy loose pieces around edges"
+                title={t('workspace.tidyTitle')}
+                aria-label={t('workspace.tidyAria')}
               >
                 <Sparkles size={14} />
-                <span className="hide-xs">Tidy</span>
+                <span className="hide-xs">{t('workspace.tidyBtn')}</span>
               </button>
 
               {!isQuickSnapNoTray && (
@@ -1030,11 +1060,19 @@ export function PuzzleWorkspace({
                   id="btn-return-loose-to-trays"
                   className="hud-pill-btn"
                   onClick={handleReturnLooseToTrays}
-                  title={`Put ${looseBoardCount} loose ${looseBoardCount === 1 ? 'piece' : 'pieces'} back in ${looseBoardCount === 1 ? 'its tray' : 'their trays'} (keeps joined sections)`}
-                  aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
+                  title={
+                    looseBoardCount === 1
+                      ? t('workspace.putBackTitleSingular')
+                      : t('workspace.putBackTitlePlural', { count: looseBoardCount })
+                  }
+                  aria-label={
+                    looseBoardCount === 1
+                      ? t('workspace.putBackAriaSingular')
+                      : t('workspace.putBackAriaPlural', { count: looseBoardCount })
+                  }
                 >
                   <Inbox size={14} />
-                  <span className="hide-xs">Put Back</span>
+                  <span className="hide-xs">{t('workspace.putBackBtn')}</span>
                   <span className="hud-count-badge">{looseBoardCount}</span>
                 </button>
               )}
@@ -1052,13 +1090,13 @@ export function PuzzleWorkspace({
                 onClick={() => {
                   setTapToPlaceMode(false);
                   setSelectedTapPieceId(null);
-                  showToast('Switched to direct drag');
+                  showToast(t('toast.directDrag'));
                 }}
-                title="Tap-to-Place mode is on — click to switch back to direct drag"
-                aria-label="Exit Tap-to-Place mode"
+                title={t('workspace.tapPlaceActiveTitle')}
+                aria-label={t('workspace.tapPlaceExitAria')}
               >
                 <Hand size={14} />
-                <span className="hide-xs">Tap-Place</span>
+                <span className="hide-xs">{t('workspace.tapPlacePill')}</span>
                 <X size={12} />
               </button>
             </>
@@ -1066,7 +1104,7 @@ export function PuzzleWorkspace({
 
           <span className="hud-divider" />
 
-          {/* Table Preferences Popover (Mat, Zoom on mobile, Sound, Tap-to-Place, Tray Position) */}
+          {/* Table Preferences Popover (Mat, Zoom on mobile, Sound, Tap-to-Place, Tray Position, Language) */}
           <div ref={settingsAnchorRef} className="table-settings-anchor">
             <button
               type="button"
@@ -1075,11 +1113,11 @@ export function PuzzleWorkspace({
               aria-expanded={tableSettingsOpen}
               aria-haspopup="dialog"
               onClick={() => setTableSettingsOpen((v) => !v)}
-              title="Table settings (mat color, sound, placement mode)"
-              aria-label="Table settings"
+              title={t('workspace.tableSettingsTitle')}
+              aria-label={t('workspace.tableSettingsAria')}
             >
               <SlidersHorizontal size={14} />
-              <span className="hide-xs">Table</span>
+              <span className="hide-xs">{t('workspace.tableBtn')}</span>
             </button>
 
             {tableSettingsOpen &&
@@ -1090,16 +1128,16 @@ export function PuzzleWorkspace({
                   id="table-settings-popover"
                   className="table-settings-popover"
                   role="dialog"
-                  aria-label="Table settings"
+                  aria-label={t('workspace.tableSettingsAria')}
                 >
                   <div className="table-pref-group">
-                    <span className="table-pref-label">Table mat</span>
-                    <div className="table-pref-mats" role="group" aria-label="Table mat theme">
+                    <span className="table-pref-label">{t('workspace.tableMat')}</span>
+                    <div className="table-pref-mats" role="group" aria-label={t('workspace.tableMatAria')}>
                       {(
                         [
-                          { id: 'dark', label: 'Dark' },
-                          { id: 'mid', label: 'Neutral' },
-                          { id: 'light', label: 'Light' },
+                          { id: 'dark', label: t('workspace.matDarkShort') },
+                          { id: 'mid', label: t('workspace.matMidShort') },
+                          { id: 'light', label: t('workspace.matLightShort') },
                         ] as const
                       ).map((m) => (
                         <button
@@ -1119,15 +1157,15 @@ export function PuzzleWorkspace({
                   {/* One-handed mobile zoom controls (complementing native pinch-zoom) */}
                   <div className="table-pref-row table-pref-mobile-only">
                     <div className="table-pref-text">
-                      <span className="table-pref-label">Board zoom</span>
-                      <span className="table-pref-sub">Or pinch with two fingers</span>
+                      <span className="table-pref-label">{t('workspace.boardZoom')}</span>
+                      <span className="table-pref-sub">{t('workspace.boardZoomSub')}</span>
                     </div>
                     <div className="table-pref-zoom-controls">
                       <button
                         type="button"
                         className="table-pref-zoom-btn"
                         onClick={() => boardRef.current?.zoomBy(1 / 1.2)}
-                        aria-label="Zoom out"
+                        aria-label={t('workspace.zoomOutAria')}
                       >
                         <Minus size={14} />
                       </button>
@@ -1135,7 +1173,7 @@ export function PuzzleWorkspace({
                         type="button"
                         className="table-pref-zoom-fit mono-num"
                         onClick={() => boardRef.current?.fitToScreen()}
-                        aria-label="Reset zoom to fit board"
+                        aria-label={t('workspace.resetZoomAria')}
                       >
                         {zoomPercent}%
                       </button>
@@ -1143,7 +1181,7 @@ export function PuzzleWorkspace({
                         type="button"
                         className="table-pref-zoom-btn"
                         onClick={() => boardRef.current?.zoomBy(1.2)}
-                        aria-label="Zoom in"
+                        aria-label={t('workspace.zoomInAria')}
                       >
                         <Plus size={14} />
                       </button>
@@ -1152,8 +1190,8 @@ export function PuzzleWorkspace({
 
                   <div className="table-pref-row">
                     <div className="table-pref-text">
-                      <span className="table-pref-label">Tap-to-Place</span>
-                      <span className="table-pref-sub">Tap piece, then tap board</span>
+                      <span className="table-pref-label">{t('workspace.tapToPlace')}</span>
+                      <span className="table-pref-sub">{t('workspace.tapToPlaceSub')}</span>
                     </div>
                     <button
                       type="button"
@@ -1167,14 +1205,14 @@ export function PuzzleWorkspace({
                         if (!next) setSelectedTapPieceId(null);
                       }}
                     >
-                      {tapToPlaceMode ? 'On' : 'Off'}
+                      {tapToPlaceMode ? t('common.on') : t('common.off')}
                     </button>
                   </div>
 
                   <div className="table-pref-row">
                     <div className="table-pref-text">
-                      <span className="table-pref-label">Sound &amp; haptics</span>
-                      <span className="table-pref-sub">Snap clicks &amp; cues</span>
+                      <span className="table-pref-label">{t('workspace.soundHaptics')}</span>
+                      <span className="table-pref-sub">{t('workspace.soundHapticsSub')}</span>
                     </div>
                     <button
                       type="button"
@@ -1185,15 +1223,15 @@ export function PuzzleWorkspace({
                       onClick={toggleMute}
                     >
                       {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                      <span>{muted ? 'Off' : 'On'}</span>
+                      <span>{muted ? t('common.off') : t('common.on')}</span>
                     </button>
                   </div>
 
                   {canSideDock && (
                     <div className="table-pref-row">
                       <div className="table-pref-text">
-                        <span className="table-pref-label">Tray layout</span>
-                        <span className="table-pref-sub">Top drawer or side rail</span>
+                        <span className="table-pref-label">{t('workspace.trayLayout')}</span>
+                        <span className="table-pref-sub">{t('workspace.trayLayoutSub')}</span>
                       </div>
                       <button
                         type="button"
@@ -1202,14 +1240,43 @@ export function PuzzleWorkspace({
                         onClick={() => setDockMode((m) => (m === 'top' ? 'right' : 'top'))}
                       >
                         {dockMode === 'top' ? <PanelTop size={13} /> : <PanelRight size={13} />}
-                        <span>{dockMode === 'top' ? 'Top' : 'Side'}</span>
+                        <span>{dockMode === 'top' ? t('workspace.trayTop') : t('workspace.traySide')}</span>
                       </button>
                     </div>
                   )}
 
+                  <div className="table-pref-row">
+                    <div className="table-pref-text">
+                      <span className="table-pref-label">
+                        <Globe size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                        {t('lang.label')}
+                      </span>
+                    </div>
+                    <div className="table-pref-lang-pills" role="group" aria-label={t('lang.label')}>
+                      <button
+                        type="button"
+                        id="btn-table-lang-en"
+                        className={`table-pref-lang-btn${locale === 'en' ? ' is-active' : ''}`}
+                        aria-pressed={locale === 'en'}
+                        onClick={() => setLocale('en')}
+                      >
+                        EN
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-table-lang-nl"
+                        className={`table-pref-lang-btn${locale === 'nl' ? ' is-active' : ''}`}
+                        aria-pressed={locale === 'nl'}
+                        onClick={() => setLocale('nl')}
+                      >
+                        NL
+                      </button>
+                    </div>
+                  </div>
+
                   {puzzleState.settings.rotationEnabled && (
                     <div className="table-pref-shortcut-note">
-                      Tap a piece or press <kbd>R</kbd> to rotate 90°.
+                      {t('workspace.rotateHintBefore')} <kbd>R</kbd> {t('workspace.rotateHintAfter')}
                     </div>
                   )}
                 </div>,
@@ -1228,20 +1295,20 @@ export function PuzzleWorkspace({
                 className={`mystery-hint-hud-btn${blurHintUsed ? ' is-used' : ''}`}
                 disabled={blurHintUsed}
                 onClick={handleTriggerBlurHint}
-                title={blurHintUsed ? 'Color hint already used' : 'Use 1-time 2s blurry color hint'}
-                aria-label={blurHintUsed ? 'Color hint already used' : 'Use blurry color hint'}
+                title={blurHintUsed ? t('workspace.blurHintUsedTitle') : t('workspace.blurHintTitle')}
+                aria-label={blurHintUsed ? t('workspace.blurHintUsedTitle') : t('workspace.blurHintTitle')}
               >
                 <Eye size={15} />
-                <span>{blurHintUsed ? 'Used' : 'Hint'}</span>
+                <span>{blurHintUsed ? t('workspace.blurHintUsed') : t('workspace.blurHint')}</span>
               </button>
             ) : (
               <div
                 className="mystery-blind-badge"
-                title="Blind Mystery Mode — piece together to reveal the photo"
-                aria-label="Blind mystery mode active"
+                title={t('workspace.blindBadgeTitle')}
+                aria-label={t('workspace.blindBadgeAria')}
               >
                 <EyeOff size={15} />
-                <span className="hide-xs">Blind</span>
+                <span className="hide-xs">{t('workspace.blindLabel')}</span>
               </div>
             )
           ) : (

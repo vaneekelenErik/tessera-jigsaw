@@ -2407,13 +2407,14 @@ input {
   color: var(--glass-text);
   font-size: 0.74rem;
   font-weight: 600;
-  padding: 7px 6px;
+  padding: 7px 4px;
   border-radius: 9px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
   transition: all 140ms ease;
 }
 
@@ -2545,7 +2546,7 @@ input {
   }
 
   .hud-meta {
-    max-width: 104px;
+    max-width: 148px;
   }
 
   .hud-controls {
@@ -3070,7 +3071,7 @@ input {
   position: fixed;
   top: calc(56px + env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
-  width: 248px;
+  width: 268px;
   padding: 12px 13px;
   border-radius: 14px;
   background: rgba(18, 25, 38, 0.94);
@@ -3665,6 +3666,23 @@ button,
   .disclosure-trigger {
     min-height: 44px;
     padding: 10px 12px;
+  }
+
+  .mat-choice-row {
+    gap: 6px;
+  }
+
+  .mat-choice-btn {
+    padding: 8px 5px;
+    font-size: 0.74rem;
+    gap: 5px;
+    white-space: nowrap;
+    min-height: 40px;
+  }
+
+  .mat-dot {
+    width: 12px;
+    height: 12px;
   }
 
   /* Sticky thumb-zone launch CTA when photo is ready */
@@ -5633,3 +5651,90 @@ button,
 .profile-option-panel.is-workspace .profile-handle-msg.is-err {
   color: #ff9c8f;
 }
+
+/* Language Switcher in Profile Menu & Workspace Table Settings */
+.profile-lang-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(60, 45, 35, 0.045);
+  border: 1px solid rgba(60, 45, 35, 0.08);
+}
+
+.profile-option-panel.is-workspace .profile-lang-section {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.profile-lang-segmented {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(60, 45, 35, 0.08);
+}
+
+.profile-option-panel.is-workspace .profile-lang-segmented {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.profile-lang-btn {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  background: transparent;
+  color: #6b5e54;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.profile-lang-btn.is-active {
+  background: #ffffff;
+  color: #2b231e;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.profile-option-panel.is-workspace .profile-lang-btn {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.profile-option-panel.is-workspace .profile-lang-btn.is-active {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.table-pref-lang-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.table-pref-lang-btn {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.table-pref-lang-btn.is-active {
+  background: var(--accent-warm);
+  color: #ffffff;
+}
+
