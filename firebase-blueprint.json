@@ -150,6 +150,115 @@
         "height",
         "createdAt"
       ]
+    },
+    "PublicUserProfile": {
+      "title": "Public User Profile",
+      "description": "Minimal non-PII public profile (display name, claimed @handle, avatar) for friend connections.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "handle": { "type": "string", "maxLength": 24 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["uid", "displayName", "handle", "photoURL", "createdAt", "updatedAt"]
+    },
+    "HandleClaim": {
+      "title": "Handle Claim",
+      "description": "Unique lowercase @handle reservation mapped to a single Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["uid", "handle", "createdAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Mutual friend request or accepted connection keyed by sorted pairId (uidA_uidB).",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "requestedBy": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "pattern": "^(pending|accepted)$" },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "senderHandle": { "type": "string", "maxLength": 24 },
+        "receiverName": { "type": "string", "maxLength": 60 },
+        "receiverHandle": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["participants", "requestedBy", "status", "senderName", "senderHandle", "receiverName", "receiverHandle", "createdAt", "updatedAt"]
+    },
+    "MysterySnap": {
+      "title": "Mystery Snap",
+      "description": "Spoiler-free metadata for a shared Mystery Photo-Puzzle supporting friends_only, passcode_link, and public_link privacy modes.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "senderHandle": { "type": "string", "maxLength": 24 },
+        "visibility": { "type": "string", "pattern": "^(friends_only|passcode_link|public_link)$" },
+        "recipientIds": { "type": "array", "items": { "type": "string" } },
+        "recipientNames": { "type": "array", "items": { "type": "string" } },
+        "pieceCount": { "type": "integer" },
+        "rows": { "type": "integer" },
+        "cols": { "type": "integer" },
+        "rotationEnabled": { "type": "boolean" },
+        "allowBlurHint": { "type": "boolean" },
+        "seed": { "type": "integer" },
+        "imageWidth": { "type": "integer" },
+        "imageHeight": { "type": "integer" },
+        "teaserHint": { "type": "string", "maxLength": 120 },
+        "isEncrypted": { "type": "boolean" },
+        "passcodeHint": { "type": "string", "maxLength": 100 },
+        "passcodeVerifier": { "type": "string", "maxLength": 64 },
+        "encryptedCaption": { "type": "string", "maxLength": 1600 },
+        "cryptoSalt": { "type": "string", "maxLength": 64 },
+        "cryptoIv": { "type": "string", "maxLength": 64 },
+        "captionIv": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["senderId", "senderName", "senderHandle", "visibility", "recipientIds", "recipientNames", "pieceCount", "rows", "cols", "rotationEnabled", "allowBlurHint", "seed", "imageWidth", "imageHeight", "teaserHint", "isEncrypted", "passcodeHint", "passcodeVerifier", "encryptedCaption", "cryptoSalt", "cryptoIv", "captionIv", "expiresAt", "createdAt"]
+    },
+    "SnapPhoto": {
+      "title": "Snap Photo",
+      "description": "Write-once compressed photo bytes (plaintext for friends_only/public_link, AES-GCM-256 ciphertext for passcode_link) and plaintext secretCaption for non-passcode Snaps.",
+      "type": "object",
+      "properties": {
+        "snapId": { "type": "string", "maxLength": 64 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "pattern": "^(friends_only|passcode_link|public_link)$" },
+        "recipientIds": { "type": "array", "items": { "type": "string" } },
+        "isEncrypted": { "type": "boolean" },
+        "secretCaption": { "type": "string", "maxLength": 280 },
+        "mimeType": { "type": "string", "pattern": "^image/(avif|webp|jpeg|png)$" },
+        "imageBytes": { "type": "string", "format": "byte" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["snapId", "senderId", "visibility", "recipientIds", "isEncrypted", "secretCaption", "mimeType", "imageBytes", "width", "height", "createdAt"]
+    },
+    "SnapAttempt": {
+      "title": "Snap Attempt",
+      "description": "Per-solver completion time and optional emoji reaction on a Mystery Snap.",
+      "type": "object",
+      "properties": {
+        "snapId": { "type": "string", "maxLength": 64 },
+        "solverId": { "type": "string", "maxLength": 128 },
+        "solverName": { "type": "string", "maxLength": 60 },
+        "passcodeProof": { "type": "string", "maxLength": 64 },
+        "elapsedSeconds": { "type": "integer" },
+        "reactionEmoji": { "type": "string", "maxLength": 12 },
+        "completedAt": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["snapId", "solverId", "solverName", "passcodeProof", "elapsedSeconds", "reactionEmoji", "completedAt", "createdAt"]
     }
   },
   "firestore": {
@@ -160,6 +269,30 @@
     "/puzzlePhotos/{puzzleId}": {
       "schema": "PuzzlePhoto",
       "description": "Per-user write-once compressed custom puzzle photos"
+    },
+    "/users_public/{uid}": {
+      "schema": "PublicUserProfile",
+      "description": "Public display name and @handle profile keyed by UID"
+    },
+    "/handles/{handleLower}": {
+      "schema": "HandleClaim",
+      "description": "Exact-match @handle lookup without directory listing"
+    },
+    "/friendships/{pairId}": {
+      "schema": "Friendship",
+      "description": "Mutual friend requests and accepted friendships"
+    },
+    "/snaps/{snapId}": {
+      "schema": "MysterySnap",
+      "description": "Mystery Snap metadata with 3-tier privacy enforcement"
+    },
+    "/snapPhotos/{snapId}": {
+      "schema": "SnapPhoto",
+      "description": "Mystery Snap binary photo bytes and unlocked secret caption"
+    },
+    "/snaps/{snapId}/attempts/{solverUid}": {
+      "schema": "SnapAttempt",
+      "description": "Solve times and emoji reactions for a Mystery Snap"
     }
   }
 }

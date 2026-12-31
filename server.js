@@ -110,6 +110,28 @@ const server = http.createServer((req, res) => {
       res.end();
       return;
     }
+
+    // Spoiler-free OpenGraph metadata for shared Mystery Snap & Friend Invite links
+    if (normalized.startsWith('/s/') || normalized.startsWith('/add/')) {
+      const isSnap = normalized.startsWith('/s/');
+      const ogTitle = isSnap
+        ? 'You received a Mystery Snap on Tessera'
+        : 'Add a friend on Tessera';
+      const ogDesc = isSnap
+        ? 'Piece this mystery photo-puzzle together blind to reveal what was sent!'
+        : 'Connect on Tessera to send private mystery photo-puzzles to each other.';
+      const html = fs.readFileSync(indexHtml, 'utf8').replace(
+        '</head>',
+        `  <meta property="og:title" content="${ogTitle}" />\n  <meta property="og:description" content="${ogDesc}" />\n  <meta property="og:type" content="website" />\n  <meta name="twitter:card" content="summary" />\n  <meta name="twitter:title" content="${ogTitle}" />\n  <meta name="twitter:description" content="${ogDesc}" />\n</head>`
+      );
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      });
+      res.end(html);
+      return;
+    }
+
     sendFile(res, indexHtml, 'no-cache, no-store, must-revalidate');
     return;
   }

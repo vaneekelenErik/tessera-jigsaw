@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Camera,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -13,8 +14,10 @@ import {
   ImagePlus,
   Layers,
   LogIn,
+  Mail,
   Play,
   RotateCw,
+  Send,
   Sliders,
   Sparkles,
   Trash2,
@@ -30,6 +33,11 @@ import type {
   PuzzleLibraryEntry,
   SortingMode,
 } from '../types/puzzle';
+import type {
+  FriendshipRecord,
+  MysterySnapDoc,
+  PublicUserProfile,
+} from '../types/social';
 import { computeAspectGrid } from '../engine/grid';
 import {
   CURATED_SAMPLES,
@@ -39,11 +47,14 @@ import {
   type CuratedSample,
   type IngestedImage,
 } from '../engine/imageIngestion';
+import { getFriendPeerInfo } from '../storage/friends';
 import { formatDuration } from './CompletionModal';
 import type { AuthAlertState, AuthScreenMode } from './AuthScreen';
 import { ProfileMenu } from './ProfileMenu';
+import { SendSnapModal } from './SendSnapModal';
+import { SocialInboxView } from './SocialInboxView';
 
-const PIECE_PRESETS = [50, 100, 200, 400, 600, 800];
+const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
 
 type CropPreset = 'original' | '4:3' | '3:2' | '1:1' | '16:9';
 
@@ -88,8 +99,15 @@ interface StudioViewProps {
   authBusy: boolean;
   authAlert: AuthAlertState | null;
   library: PuzzleLibraryEntry[];
+  profile: PublicUserProfile | null;
+  friendships: FriendshipRecord[];
+  receivedSnaps: MysterySnapDoc[];
+  sentSnaps: MysterySnapDoc[];
+  initialTab?: 'create' | 'inbox' | 'library';
   isBusy: boolean;
   progressInfo: { percent: number; message: string } | null;
+  onProfileUpdated: (next: PublicUserProfile) => void;
+  onOpenSnap: (snap: MysterySnapDoc) => void;
   onOpenAuth: (mode: AuthScreenMode) => void;
   onSignOut: () => void;
   onDismissAuthAlert: () => void;
@@ -104,8 +122,15 @@ export function StudioView({
   authBusy,
   authAlert,
   library,
+  profile,
+  friendships,
+  receivedSnaps,
+  sentSnaps,
+  initialTab = 'create',
   isBusy,
   progressInfo,
+  onProfileUpdated,
+  onOpenSnap,
   onOpenAuth,
   onSignOut,
   onDismissAuthAlert,
@@ -113,7 +138,7 @@ export function StudioView({
   onResumePuzzle,
   onDeletePuzzle,
 }: StudioViewProps) {
-  const [activeTab, setActiveTab] = useState<'create' | 'library'>('create');
+  const [activeTab, setActiveTab] = useState<'create' | 'inbox' | 'library'>(initialTab);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [ingestingLabel, setIngestingLabel] = useState<string | null>(null);
@@ -140,7 +165,17 @@ export function StudioView({
   const [matTheme, setMatTheme] = useState<MatTheme>('dark');
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
+  // Send Mystery Snap modal state
+  const [sendSnapOpen, setSendSnapOpen] = useState(false);
+  const [sendSnapBlob, setSendSnapBlob] = useState<Blob | null>(null);
+  const [sendSnapDims, setSendSnapDims] = useState<{ width: number; height: number }>({
+    width: 1200,
+    height: 900,
+  });
+  const [preselectedFriendUid, setPreselectedFriendUid] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   // Revoke preview URL on replacement or unmount (iOS Safari memory hygiene)
   useEffect(() => {
@@ -276,6 +311,44 @@ export function StudioView({
     });
   };
 
+  const handlePrepareSendSnap = async () => {
+    if (!user) {
+      onOpenAuth('signup');
+      return;
+    }
+    if (!ingested || !sourceBlob) return;
+
+    let finalBlob = ingested.blob;
+    let finalW = ingested.width;
+    let finalH = ingested.height;
+
+    if (activeCropRect) {
+      setIngestingLabel('Preparing photo…');
+      try {
+        const cropped = await ingestImageBlob(sourceBlob, titleDraft || ingested.title, activeCropRect);
+        finalBlob = cropped.blob;
+        finalW = cropped.width;
+        finalH = cropped.height;
+        URL.revokeObjectURL(cropped.previewUrl);
+      } finally {
+        setIngestingLabel(null);
+      }
+    }
+
+    setSendSnapBlob(finalBlob);
+    setSendSnapDims({ width: finalW, height: finalH });
+    setSendSnapOpen(true);
+  };
+
+  const pendingFriendRequestCount = useMemo(() => {
+    if (!user) return 0;
+    return friendships.filter(
+      (f) => f.status === 'pending' && getFriendPeerInfo(f, user.uid).isIncomingRequest
+    ).length;
+  }, [friendships, user]);
+
+  const inboxBadgeCount = receivedSnaps.length + pendingFriendRequestCount;
+
   const edgeSummaryLabel =
     edgeDetection === 'corners_and_edges'
       ? 'Corners + Edges'
@@ -295,12 +368,12 @@ export function StudioView({
           </div>
           <div>
             <h1 className="studio-wordmark">Tessera</h1>
-            <p className="studio-tagline">Personal photo jigsaw puzzles — synced across your devices</p>
+            <p className="studio-tagline">Personal photo jigsaw puzzles — play solo or send to friends</p>
           </div>
         </div>
 
         <div className="studio-header-right">
-          <nav className="studio-nav" aria-label="Studio sections">
+          <nav className="studio-nav studio-nav-three" aria-label="Studio sections">
             <button
               type="button"
               id="tab-create-puzzle"
@@ -308,7 +381,17 @@ export function StudioView({
               onClick={() => setActiveTab('create')}
             >
               <ImagePlus size={16} />
-              <span>New Puzzle</span>
+              <span>Create</span>
+            </button>
+            <button
+              type="button"
+              id="tab-social-inbox"
+              className={`studio-nav-btn${activeTab === 'inbox' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('inbox')}
+            >
+              <Mail size={16} />
+              <span>Inbox</span>
+              {inboxBadgeCount > 0 && <span className="nav-count-badge">{inboxBadgeCount}</span>}
             </button>
             <button
               type="button"
@@ -317,7 +400,7 @@ export function StudioView({
               onClick={() => setActiveTab('library')}
             >
               <FolderOpen size={16} />
-              <span>My Puzzles</span>
+              <span>Saved</span>
               {library.length > 0 && <span className="nav-count-badge">{library.length}</span>}
             </button>
           </nav>
@@ -381,6 +464,18 @@ export function StudioView({
                   e.target.value = '';
                 }}
               />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                id="input-photo-camera"
+                className="sr-only"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => {
+                  handleFileSelected(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
 
               {!ingested ? (
                 <div
@@ -405,11 +500,25 @@ export function StudioView({
                   <div className="upload-icon-circle">
                     <Upload size={26} />
                   </div>
-                  <h2 className="upload-heading">Drop a photo to start</h2>
+                  <h2 className="upload-heading">Drop or snap a photo to start</h2>
                   <p className="upload-sub">
-                    JPEG, PNG, WebP, or iPhone HEIC · Saved privately to your account.
+                    Play solo or scramble it into a private Mystery Snap for friends.
                   </p>
-                  <span className="btn-primary-warm upload-cta">Choose Photo</span>
+                  <div className="upload-cta-row">
+                    <span className="btn-primary-warm upload-cta">Choose Photo</span>
+                    <button
+                      type="button"
+                      id="btn-take-camera-photo"
+                      className="btn-secondary-soft upload-cta"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cameraInputRef.current?.click();
+                      }}
+                    >
+                      <Camera size={15} />
+                      <span>Take Photo</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="photo-preview-card">
@@ -562,13 +671,13 @@ export function StudioView({
                   <input
                     id="slider-piece-count"
                     type="range"
-                    min={50}
+                    min={6}
                     max={800}
-                    step={10}
+                    step={2}
                     value={targetPieces}
                     onChange={(e) => setTargetPieces(Number(e.target.value))}
                     className="warm-slider"
-                    aria-label="Target piece count from 50 to 800"
+                    aria-label="Target piece count from 6 to 800"
                   />
 
                   {lowResWarning && (
@@ -750,9 +859,35 @@ export function StudioView({
                       : 'Choose a photo to start'}
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  id="btn-send-mystery-snap"
+                  className="btn-send-snap-cta"
+                  disabled={!ingested || isBusy || Boolean(ingestingLabel)}
+                  onClick={() => void handlePrepareSendSnap()}
+                >
+                  <Send size={16} />
+                  <span>Send as Mystery Snap</span>
+                </button>
               </div>
             </section>
           </div>
+        ) : activeTab === 'inbox' ? (
+          <SocialInboxView
+            user={user}
+            profile={profile}
+            friendships={friendships}
+            receivedSnaps={receivedSnaps}
+            sentSnaps={sentSnaps}
+            onProfileUpdated={onProfileUpdated}
+            onOpenSnap={onOpenSnap}
+            onComposeSnapToFriend={(friendUid) => {
+              setPreselectedFriendUid(friendUid);
+              setActiveTab('create');
+            }}
+            onOpenAuth={onOpenAuth}
+          />
         ) : (
           /* My Puzzles Library View */
           <section className="library-section" aria-label="My saved puzzles">
@@ -872,6 +1007,23 @@ export function StudioView({
           </section>
         )}
       </main>
+
+      {/* Send Mystery Snap Modal */}
+      <SendSnapModal
+        isOpen={sendSnapOpen}
+        senderProfile={profile}
+        imageBlob={sendSnapBlob}
+        imageWidth={sendSnapDims.width}
+        imageHeight={sendSnapDims.height}
+        previewUrl={ingested?.previewUrl ?? null}
+        friendships={friendships}
+        initialRecipientUid={preselectedFriendUid}
+        onClose={() => {
+          setSendSnapOpen(false);
+          setPreselectedFriendUid(null);
+        }}
+        onOpenFriendsTab={() => setActiveTab('inbox')}
+      />
 
       {/* Non-blocking Web Worker Slicing / Loading Overlay */}
       {(isBusy || ingestingLabel) && (

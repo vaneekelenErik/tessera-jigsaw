@@ -1,0 +1,492 @@
+import {
+  Bytes,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  decryptSnapPayload,
+  encryptSnapPayload,
+  generateSnapId,
+} from '../engine/snapCrypto';
+import { encodeCloudPhotoBytes } from './photoStorage';
+import {
+  NO_EXPIRY_SENTINEL,
+  type MysterySnapDoc,
+  type PublicUserProfile,
+  type SnapAttemptRecord,
+  type SnapExpiryOption,
+  type SnapVisibility,
+} from '../types/social';
+
+export interface CreateMysterySnapInput {
+  sender: PublicUserProfile;
+  imageBlob: Blob;
+  visibility: SnapVisibility;
+  recipientIds?: string[];
+  recipientNames?: string[];
+  rows: number;
+  cols: number;
+  rotationEnabled: boolean;
+  allowBlurHint: boolean;
+  teaserHint: string;
+  secretCaption: string;
+  passcode?: string;
+  passcodeHint?: string;
+  expiry: SnapExpiryOption;
+}
+
+const EXPIRY_MS: Record<SnapExpiryOption, number> = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  never: 0,
+};
+
+export function isSnapExpired(snap: MysterySnapDoc, now = Date.now()): boolean {
+  return snap.expiresAt < NO_EXPIRY_SENTINEL && now > snap.expiresAt;
+}
+
+export function buildSnapShareUrl(snapId: string): string {
+  if (typeof window === 'undefined') return `/s/${snapId}`;
+  return `${window.location.origin}/s/${snapId}`;
+}
+
+export function buildFriendInviteUrl(handle: string): string {
+  if (typeof window === 'undefined') return `/add/${handle}`;
+  return `${window.location.origin}/add/${handle}`;
+}
+
+/**
+ * Compresses the photo (reusing AVIF/WebP pipeline), optionally encrypts photo + secret caption
+ * under AES-GCM-256 when `visibility === 'passcode_link'`, and writes `snapPhotos/{id}` + `snaps/{id}`.
+ * Plaintext `secretCaption` for non-encrypted snaps is stored ONLY on `snapPhotos/{id}` (never on listable `snaps/{id}`).
+ */
+export async function createMysterySnap(
+  input: CreateMysterySnapInput
+): Promise<{ snap: MysterySnapDoc; shareUrl: string }> {
+  const {
+    sender,
+    imageBlob,
+    visibility,
+    rows,
+    cols,
+    rotationEnabled,
+    allowBlurHint,
+    expiry,
+  } = input;
+
+  const isFriendsOnly = visibility === 'friends_only';
+  // Cap at 7 friends so rules check (1 snapPhoto + 1 handle + up to 7 friendships = 9 lookups <= 10 limit)
+  const rawRecipientIds = isFriendsOnly
+    ? Array.from(
+        new Set(
+          (input.recipientIds ?? []).filter((id) => Boolean(id) && id !== sender.uid)
+        )
+      ).slice(0, 7)
+    : [];
+  const recipientIds = rawRecipientIds;
+  const recipientNames = isFriendsOnly
+    ? rawRecipientIds.map((_, idx) => {
+        const cleaned = (input.recipientNames?.[idx] ?? 'Friend').trim().slice(0, 60);
+        return cleaned.length > 0 ? cleaned : 'Friend';
+      })
+    : [];
+
+  if (isFriendsOnly && recipientIds.length === 0) {
+    throw new Error('Select at least one friend for a Private (Friends Only) Snap.');
+  }
+
+  const passcode = (input.passcode ?? '').trim();
+  if (visibility === 'passcode_link' && (passcode.length < 4 || passcode.length > 32)) {
+    throw new Error('Passcode must be 4–32 characters.');
+  }
+
+  const encoded = await encodeCloudPhotoBytes(imageBlob);
+  const snapId = generateSnapId();
+  const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+  const now = Date.now();
+  const expiresAt = EXPIRY_MS[expiry] > 0 ? now + EXPIRY_MS[expiry] : NO_EXPIRY_SENTINEL;
+
+  const teaserHint = input.teaserHint.trim().slice(0, 120);
+  const rawSecretCaption = input.secretCaption.trim().slice(0, 280);
+  const passcodeHint =
+    visibility === 'passcode_link' ? (input.passcodeHint ?? '').trim().slice(0, 100) : '';
+
+  let storedBytes: Uint8Array = encoded.bytes;
+  let isEncrypted = false;
+  let photoDocSecretCaption = rawSecretCaption;
+  let passcodeVerifier = '';
+  let encryptedCaption = '';
+  let cryptoSalt = '';
+  let cryptoIv = '';
+  let captionIv = '';
+
+  if (visibility === 'passcode_link') {
+    const encrypted = await encryptSnapPayload({
+      passcode,
+      photoBytes: encoded.bytes,
+      secretCaption: rawSecretCaption,
+    });
+    storedBytes = encrypted.encryptedPhotoBytes;
+    isEncrypted = true;
+    photoDocSecretCaption = ''; // Never store plaintext secret caption for passcode-protected snaps
+    passcodeVerifier = encrypted.passcodeVerifier;
+    encryptedCaption = encrypted.encryptedCaption;
+    cryptoSalt = encrypted.cryptoSalt;
+    cryptoIv = encrypted.cryptoIv;
+    captionIv = encrypted.captionIv;
+  }
+
+  if (storedBytes.byteLength > 920_000) {
+    throw new Error('Photo is still slightly too large after compression. Try cropping or another photo.');
+  }
+
+  const snapDoc: Omit<MysterySnapDoc, 'id'> = {
+    senderId: sender.uid,
+    senderName: sender.displayName.slice(0, 60),
+    senderHandle: sender.handle.slice(0, 24),
+    visibility,
+    recipientIds,
+    recipientNames,
+    pieceCount: rows * cols,
+    rows,
+    cols,
+    rotationEnabled,
+    allowBlurHint,
+    seed,
+    imageWidth: encoded.width,
+    imageHeight: encoded.height,
+    teaserHint,
+    isEncrypted,
+    passcodeHint,
+    passcodeVerifier,
+    encryptedCaption,
+    cryptoSalt,
+    cryptoIv,
+    captionIv,
+    expiresAt,
+    createdAt: now,
+  };
+
+  try {
+    // Write photo asset (with plaintext secretCaption for non-encrypted modes) first
+    await setDoc(doc(db, 'snapPhotos', snapId), {
+      snapId,
+      senderId: sender.uid,
+      visibility,
+      recipientIds,
+      isEncrypted,
+      secretCaption: photoDocSecretCaption,
+      mimeType: encoded.mimeType,
+      imageBytes: Bytes.fromUint8Array(storedBytes),
+      width: encoded.width,
+      height: encoded.height,
+      createdAt: now,
+    });
+
+    await setDoc(doc(db, 'snaps', snapId), snapDoc);
+  } catch (err) {
+    try {
+      await deleteDoc(doc(db, 'snapPhotos', snapId));
+    } catch {
+      // ignore cleanup error
+    }
+    handleFirestoreError(err, OperationType.CREATE, `snaps/${snapId}`);
+  }
+
+  return {
+    snap: { id: snapId, ...snapDoc },
+    shareUrl: buildSnapShareUrl(snapId),
+  };
+}
+
+/**
+ * Fetches metadata for a Mystery Snap by ID (used when opening a `/s/:id` link or Inbox envelope).
+ */
+export async function fetchMysterySnapMeta(snapId: string): Promise<MysterySnapDoc | null> {
+  const snapRef = doc(db, 'snaps', snapId);
+  const docSnap = await getDoc(snapRef);
+  if (!docSnap.exists()) return null;
+  const data = docSnap.data() as Omit<MysterySnapDoc, 'id'>;
+  return { id: docSnap.id, ...data };
+}
+
+/**
+ * Downloads (and if passcode-protected, decrypts locally via AES-GCM-256) the photo bytes + secret caption.
+ */
+export async function unlockMysterySnapMedia(
+  snap: MysterySnapDoc,
+  passcode?: string
+): Promise<{ imageBlob: Blob; secretCaption: string; passcodeProof: string }> {
+  if (isSnapExpired(snap)) {
+    throw new Error('This Mystery Snap has expired and is no longer available.');
+  }
+
+  const photoDoc = await getDoc(doc(db, 'snapPhotos', snap.id));
+  if (!photoDoc.exists()) {
+    throw new Error('This Mystery Snap photo is no longer available.');
+  }
+
+  const photoData = photoDoc.data() as {
+    mimeType?: string;
+    imageBytes?: Bytes;
+    isEncrypted?: boolean;
+    secretCaption?: string;
+  };
+  const rawBytes = photoData.imageBytes?.toUint8Array();
+  if (!rawBytes || rawBytes.byteLength < 16) {
+    throw new Error('Mystery Snap photo data could not be read.');
+  }
+
+  const mimeType = photoData.mimeType || 'image/jpeg';
+
+  if (snap.isEncrypted || photoData.isEncrypted) {
+    if (!passcode || !passcode.trim()) {
+      throw new Error('Please enter the passcode to unlock this Mystery Snap.');
+    }
+    const decrypted = await decryptSnapPayload({
+      passcode,
+      encryptedPhotoBytes: rawBytes,
+      encryptedCaption: snap.encryptedCaption,
+      cryptoSalt: snap.cryptoSalt,
+      cryptoIv: snap.cryptoIv,
+      captionIv: snap.captionIv,
+    });
+    const copy = new Uint8Array(decrypted.photoBytes.byteLength);
+    copy.set(decrypted.photoBytes);
+    return {
+      imageBlob: new Blob([copy.buffer], { type: mimeType }),
+      secretCaption: decrypted.secretCaption,
+      passcodeProof: decrypted.passcodeProof,
+    };
+  }
+
+  const copy = new Uint8Array(rawBytes.byteLength);
+  copy.set(rawBytes);
+  return {
+    imageBlob: new Blob([copy.buffer], { type: mimeType }),
+    secretCaption: photoData.secretCaption || '',
+    passcodeProof: '',
+  };
+}
+
+/**
+ * Atomically unsends / deletes a Mystery Snap and its photo asset in a single writeBatch (sender only).
+ */
+export async function deleteMysterySnap(snapId: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'snaps', snapId));
+  batch.delete(doc(db, 'snapPhotos', snapId));
+  await batch.commit();
+}
+
+/**
+ * Subscribes to unexpired Snaps sent TO the signed-in user (Inbox).
+ * Uses a rolling 5-minute buffer refreshed every 2.5 minutes so long-lived listeners never go stale
+ * against Firestore's server `request.time.toMillis()`, and retries with a wider skew buffer on permission-denied.
+ */
+export function subscribeReceivedSnaps(
+  uid: string,
+  onUpdate: (snaps: MysterySnapDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const BASE_BUFFER_MS = 5 * 60_000;
+  const REFRESH_INTERVAL_MS = 150_000;
+
+  let activeUnsub: Unsubscribe | null = null;
+  let refreshTimer: number | null = null;
+  let disposed = false;
+  let skewBufferMs = BASE_BUFFER_MS;
+  let retryCount = 0;
+
+  const attach = () => {
+    if (disposed) return;
+    if (activeUnsub) {
+      activeUnsub();
+      activeUnsub = null;
+    }
+
+    const q = query(
+      collection(db, 'snaps'),
+      where('recipientIds', 'array-contains', uid),
+      where('expiresAt', '>', Date.now() + skewBufferMs)
+    );
+
+    activeUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        retryCount = 0;
+        const list: MysterySnapDoc[] = [];
+        const now = Date.now();
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Omit<MysterySnapDoc, 'id'>;
+          if (data) {
+            const item: MysterySnapDoc = { id: docSnap.id, ...data };
+            if (!isSnapExpired(item, now)) {
+              list.push(item);
+            }
+          }
+        });
+        list.sort((a, b) => b.createdAt - a.createdAt);
+        onUpdate(list);
+      },
+      (err) => {
+        if (disposed) return;
+        const code = (err as { code?: string })?.code ?? '';
+        // If client clock is behind server time, widen the rolling offset and re-subscribe
+        if (code === 'permission-denied' && retryCount < 3) {
+          retryCount++;
+          skewBufferMs *= 3;
+          attach();
+          return;
+        }
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'snaps');
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  };
+
+  attach();
+  if (typeof window !== 'undefined') {
+    refreshTimer = window.setInterval(() => {
+      skewBufferMs = BASE_BUFFER_MS;
+      attach();
+    }, REFRESH_INTERVAL_MS);
+  }
+
+  return () => {
+    disposed = true;
+    if (refreshTimer !== null) window.clearInterval(refreshTimer);
+    if (activeUnsub) activeUnsub();
+  };
+}
+
+/**
+ * Subscribes to Snaps sent BY the signed-in user (Sent History + Unsend).
+ */
+export function subscribeSentSnaps(
+  uid: string,
+  onUpdate: (snaps: MysterySnapDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'snaps'), where('senderId', '==', uid));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MysterySnapDoc[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as Omit<MysterySnapDoc, 'id'>;
+        if (data) {
+          list.push({ id: docSnap.id, ...data });
+        }
+      });
+      list.sort((a, b) => b.createdAt - a.createdAt);
+      onUpdate(list);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'snaps');
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+/**
+ * Records a signed-in solver's completion time and optional reaction emoji on `snaps/{snapId}/attempts/{uid}`.
+ */
+export async function recordSnapAttempt(params: {
+  snapId: string;
+  solverId: string;
+  solverName: string;
+  passcodeProof?: string;
+  elapsedSeconds: number;
+  reactionEmoji?: string;
+}): Promise<SnapAttemptRecord> {
+  const ref = doc(db, 'snaps', params.snapId, 'attempts', params.solverId);
+  const now = Date.now();
+  const cleanName = params.solverName.trim().slice(0, 60) || 'Player';
+  const emoji = (params.reactionEmoji ?? '').trim().slice(0, 12);
+  const elapsed = Math.max(0, Math.min(315_360_000, Math.round(params.elapsedSeconds)));
+  const proof = (params.passcodeProof ?? '').trim().slice(0, 64);
+
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    const prev = existing.data() as SnapAttemptRecord;
+    const next: SnapAttemptRecord = {
+      ...prev,
+      solverName: cleanName,
+      elapsedSeconds: Math.min(prev.elapsedSeconds, elapsed),
+      reactionEmoji: emoji || prev.reactionEmoji,
+      completedAt: Math.max(now, prev.createdAt || now),
+    };
+    await updateDoc(ref, {
+      solverName: next.solverName,
+      elapsedSeconds: next.elapsedSeconds,
+      reactionEmoji: next.reactionEmoji,
+      completedAt: next.completedAt,
+    });
+    return next;
+  }
+
+  const created: SnapAttemptRecord = {
+    snapId: params.snapId,
+    solverId: params.solverId,
+    solverName: cleanName,
+    passcodeProof: proof,
+    elapsedSeconds: elapsed,
+    reactionEmoji: emoji,
+    completedAt: now,
+    createdAt: now,
+  };
+  await setDoc(ref, created);
+  return created;
+}
+
+export async function updateSnapReaction(params: {
+  snapId: string;
+  solverId: string;
+  reactionEmoji: string;
+  createdAt?: number;
+}): Promise<void> {
+  const ref = doc(db, 'snaps', params.snapId, 'attempts', params.solverId);
+  await updateDoc(ref, {
+    reactionEmoji: params.reactionEmoji.trim().slice(0, 12),
+    completedAt: Math.max(Date.now(), params.createdAt ?? 0),
+  });
+}
+
+export async function listSnapAttempts(
+  snapId: string,
+  visibility: SnapVisibility,
+  currentUid?: string,
+  senderId?: string
+): Promise<SnapAttemptRecord[]> {
+  // For passcode_link snaps, non-sender solvers read only their own attempt doc so link holders can't enumerate solvers
+  if (visibility === 'passcode_link' && currentUid && currentUid !== senderId) {
+    const mine = await getDoc(doc(db, 'snaps', snapId, 'attempts', currentUid));
+    return mine.exists() ? [mine.data() as SnapAttemptRecord] : [];
+  }
+  const snap = await getDocs(collection(db, 'snaps', snapId, 'attempts'));
+  const list: SnapAttemptRecord[] = [];
+  snap.forEach((d) => {
+    const data = d.data() as SnapAttemptRecord;
+    if (data) list.push(data);
+  });
+  list.sort((a, b) => a.elapsedSeconds - b.elapsedSeconds);
+  return list;
+}

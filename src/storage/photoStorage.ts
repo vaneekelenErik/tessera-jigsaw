@@ -160,7 +160,7 @@ async function canvasToBlobBytes(
  * 2. Otherwise try SharpYUV AVIF via background Web Worker (30-46% smaller than JPEG -> preserves up to 2600px!).
  * 3. Seamless fallback to WebP / JPEG binary bytes if AVIF unavailable or exceeds budget.
  */
-async function encodeCloudPhotoBytes(blob: Blob): Promise<{
+export async function encodeCloudPhotoBytes(blob: Blob): Promise<{
   bytes: Uint8Array;
   mimeType: 'image/avif' | 'image/webp' | 'image/jpeg' | 'image/png';
   width: number;

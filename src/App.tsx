@@ -6,6 +6,12 @@ import type {
   PuzzleSettings,
   PuzzleState,
 } from './types/puzzle';
+import type {
+  ActiveMysterySnapContext,
+  FriendshipRecord,
+  MysterySnapDoc,
+  PublicUserProfile,
+} from './types/social';
 import { slicePuzzleInWorker } from './engine/workerClient';
 import { createInitialPuzzleState } from './engine/puzzleFactory';
 import {
@@ -22,12 +28,28 @@ import {
   subscribeUserPuzzles,
 } from './storage/cloudPuzzles';
 import {
+  ensurePublicUserProfile,
+  normalizeHandle,
+  sendFriendRequestByHandle,
+  subscribeFriendships,
+} from './storage/friends';
+import {
+  fetchMysterySnapMeta,
+  listSnapAttempts,
+  recordSnapAttempt,
+  subscribeReceivedSnaps,
+  subscribeSentSnaps,
+  unlockMysterySnapMedia,
+  updateSnapReaction,
+} from './storage/snaps';
+import {
   AuthScreen,
   type AuthAlertState,
   type AuthScreenMode,
 } from './components/AuthScreen';
 import { StudioView, type NewPuzzleLaunchConfig } from './components/StudioView';
 import { PuzzleWorkspace } from './components/PuzzleWorkspace';
+import { MysteryEnvelopeModal } from './components/MysteryEnvelopeModal';
 
 interface UnsavedPuzzleMeta {
   imageBlob: Blob;
@@ -45,6 +67,24 @@ interface ActiveSession {
   initialState: PuzzleState;
   isSavedToCloud: boolean;
   unsavedMeta?: UnsavedPuzzleMeta;
+  mysteryContext?: ActiveMysterySnapContext;
+  mysteryBlob?: Blob;
+}
+
+function parseRouteFromLocation(): { snapId: string | null; addHandle: string | null } {
+  if (typeof window === 'undefined') return { snapId: null, addHandle: null };
+  const pathname = window.location.pathname;
+  const snapMatch = pathname.match(/^\/s\/([A-Za-z0-9_-]{8,64})\/?$/);
+  if (snapMatch) return { snapId: snapMatch[1], addHandle: null };
+  const addMatch = pathname.match(/^\/add\/([A-Za-z0-9_-]{3,24})\/?$/);
+  if (addMatch) return { snapId: null, addHandle: normalizeHandle(addMatch[1]) };
+  return { snapId: null, addHandle: null };
+}
+
+function clearRouteUrl() {
+  if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+    window.history.replaceState({}, '', '/');
+  }
 }
 
 export function App() {
@@ -60,7 +100,28 @@ export function App() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [library, setLibrary] = useState<PuzzleLibraryEntry[]>([]);
   const [isBusy, setIsBusy] = useState(false);
-  const [progressInfo, setProgressInfo] = useState<{ percent: number; message: string } | null>(null);
+  const [progressInfo, setProgressInfo] = useState<{ percent: number; message: string } | null>(
+    null
+  );
+
+  // Social & Mystery Snap state
+  const [profile, setProfile] = useState<PublicUserProfile | null>(null);
+  const [friendships, setFriendships] = useState<FriendshipRecord[]>([]);
+  const [receivedSnaps, setReceivedSnaps] = useState<MysterySnapDoc[]>([]);
+  const [sentSnaps, setSentSnaps] = useState<MysterySnapDoc[]>([]);
+  const [studioInitialTab, setStudioInitialTab] = useState<'create' | 'inbox' | 'library'>('create');
+  const [myMysteryReaction, setMyMysteryReaction] = useState<string>('');
+
+  // Mystery Envelope state (for /s/:snapId links or opening Inbox snaps)
+  const initialRoute = parseRouteFromLocation();
+  const [pendingSnapId, setPendingSnapId] = useState<string | null>(initialRoute.snapId);
+  const [pendingAddHandle, setPendingAddHandle] = useState<string | null>(initialRoute.addHandle);
+  const [envelopeSnap, setEnvelopeSnap] = useState<MysterySnapDoc | null>(null);
+  const [envelopeLoading, setEnvelopeLoading] = useState(Boolean(initialRoute.snapId));
+  const [envelopeError, setEnvelopeError] = useState<string | null>(null);
+  const [envelopeRequiresAuth, setEnvelopeRequiresAuth] = useState(false);
+  const [unlockingSnap, setUnlockingSnap] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const latestStateRef = useRef<PuzzleState | null>(null);
   const syncingUnsavedIdRef = useRef<string | null>(null);
@@ -77,31 +138,58 @@ export function App() {
     }
   }, []);
 
-  // Gate all Firestore puzzle queries strictly inside onAuthStateChanged
+  // Gate all Firestore queries strictly inside onAuthStateChanged
   useEffect(() => {
     let unsubPuzzles: (() => void) | null = null;
+    let unsubFriends: (() => void) | null = null;
+    let unsubReceived: (() => void) | null = null;
+    let unsubSent: (() => void) | null = null;
 
-    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+    const cleanupSubs = () => {
       if (unsubPuzzles) {
         unsubPuzzles();
         unsubPuzzles = null;
       }
+      if (unsubFriends) {
+        unsubFriends();
+        unsubFriends = null;
+      }
+      if (unsubReceived) {
+        unsubReceived();
+        unsubReceived = null;
+      }
+      if (unsubSent) {
+        unsubSent();
+        unsubSent = null;
+      }
+    };
 
+    const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
+      cleanupSubs();
       setUser(nextUser);
       setAuthReady(true);
 
       if (!nextUser) {
         setLibrary([]);
+        setProfile(null);
+        setFriendships([]);
+        setReceivedSnaps([]);
+        setSentSnaps([]);
         return;
       }
 
       setAuthAlert(null);
       setAuthScreenOpen(false);
+
+      void ensurePublicUserProfile(nextUser)
+        .then((prof) => setProfile(prof))
+        .catch(() => {
+          // Non-fatal if rules aren't deployed yet
+        });
+
       unsubPuzzles = subscribeUserPuzzles(
         nextUser.uid,
-        (entries) => {
-          setLibrary(entries);
-        },
+        (entries) => setLibrary(entries),
         () => {
           setAuthAlert({
             message: 'Unable to sync your saved puzzles right now. Please try reloading.',
@@ -110,18 +198,104 @@ export function App() {
           });
         }
       );
+
+      unsubFriends = subscribeFriendships(nextUser.uid, setFriendships, () => {});
+      unsubReceived = subscribeReceivedSnaps(nextUser.uid, setReceivedSnaps, () => {});
+      unsubSent = subscribeSentSnaps(nextUser.uid, setSentSnaps, () => {});
     });
 
     return () => {
-      if (unsubPuzzles) unsubPuzzles();
+      cleanupSubs();
       unsubAuth();
     };
   }, []);
 
-  // When a player signs up or logs in while playing an unsaved puzzle, immediately
-  // save their active board (with current piece positions, trays, and timer) to Firestore!
+  // Load Mystery Snap envelope metadata when opening `/s/:snapId`
   useEffect(() => {
-    if (!user || !session || session.isSavedToCloud || !session.unsavedMeta) return;
+    if (!pendingSnapId || !authReady) return;
+    let cancelled = false;
+    setEnvelopeLoading(true);
+    setEnvelopeError(null);
+    setEnvelopeRequiresAuth(false);
+    setUnlockError(null);
+
+    void fetchMysterySnapMeta(pendingSnapId)
+      .then((docData) => {
+        if (cancelled) return;
+        if (!docData) {
+          setEnvelopeSnap(null);
+          setEnvelopeError('This Mystery Snap could not be found or was unsent.');
+        } else {
+          setEnvelopeSnap(docData);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (!auth.currentUser) {
+          // Friends-Only snaps deny unauthenticated reads -> invite 1-tap Google Sign-In
+          setEnvelopeRequiresAuth(true);
+          setEnvelopeSnap(null);
+        } else {
+          setEnvelopeSnap(null);
+          setEnvelopeError(
+            'This Mystery Snap is private to selected friends or is no longer available.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEnvelopeLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingSnapId, authReady, user]);
+
+  // Handle `/add/:handle` Friend Invite links
+  useEffect(() => {
+    if (!pendingAddHandle || !authReady) return;
+    if (!user) {
+      setAuthAlert({
+        message: `Sign in with Google to accept @${pendingAddHandle}'s friend invite.`,
+        needsStandaloneBrowser: false,
+        standaloneUrl: getStandaloneBrowserUrl(),
+      });
+      setAuthScreenMode('signup');
+      setAuthScreenOpen(true);
+      return;
+    }
+    if (!profile) return;
+
+    const targetHandle = pendingAddHandle;
+    setPendingAddHandle(null);
+    clearRouteUrl();
+
+    void sendFriendRequestByHandle(profile, targetHandle)
+      .then((res) => {
+        setStudioInitialTab('inbox');
+        setAuthAlert({
+          message:
+            res.status === 'already_friends'
+              ? `You and ${res.target.displayName} (@${res.target.handle}) are now friends!`
+              : `Friend request sent to ${res.target.displayName} (@${res.target.handle})!`,
+          needsStandaloneBrowser: false,
+          standaloneUrl: getStandaloneBrowserUrl(),
+        });
+      })
+      .catch((err) => {
+        setAuthAlert({
+          message: err instanceof Error ? err.message : 'Could not add that friend.',
+          needsStandaloneBrowser: false,
+          standaloneUrl: getStandaloneBrowserUrl(),
+        });
+      });
+  }, [pendingAddHandle, authReady, user, profile]);
+
+  // Save unsaved solo puzzles immediately upon sign-in
+  useEffect(() => {
+    if (!user || !session || session.isSavedToCloud || !session.unsavedMeta || session.mysteryContext) {
+      return;
+    }
     if (syncingUnsavedIdRef.current === session.id) return;
 
     syncingUnsavedIdRef.current = session.id;
@@ -214,14 +388,16 @@ export function App() {
       const id = `puz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
 
+      // Small quick-snap solo puzzles (<= 16 pieces) default to direct scatter around the board
+      const isQuickSolo = config.rows * config.cols <= 16;
       const settings: PuzzleSettings = {
         targetPieceCount: config.targetPieceCount,
         rows: config.rows,
         cols: config.cols,
         rotationEnabled: config.rotationEnabled,
-        sortingMode: config.sortingMode,
+        sortingMode: isQuickSolo ? 'manual' : config.sortingMode,
         edgeDetection: config.edgeDetection,
-        initialPlacement: config.initialPlacement,
+        initialPlacement: isQuickSolo ? 'board_perimeter' : config.initialPlacement,
         seed,
         matTheme: config.matTheme,
       };
@@ -240,8 +416,6 @@ export function App() {
       const activeUser = auth.currentUser;
       let savedToCloud = false;
 
-      // Signed-in players save immediately to Firestore; signed-out players jump straight
-      // into the puzzle and are gently invited to sign up / log in after starting!
       if (activeUser) {
         setProgressInfo({ percent: 94, message: 'Saving to your puzzle library…' });
         await createCloudPuzzle({
@@ -293,6 +467,211 @@ export function App() {
     } finally {
       setIsBusy(false);
       setProgressInfo(null);
+    }
+  };
+
+  // Opens an Inbox snap in the Mystery Envelope
+  const handleOpenInboxSnap = (snap: MysterySnapDoc) => {
+    setPendingSnapId(snap.id);
+    setEnvelopeSnap(snap);
+    setEnvelopeLoading(false);
+    setEnvelopeError(null);
+    setEnvelopeRequiresAuth(false);
+    setUnlockError(null);
+  };
+
+  // Unlocks (and decrypts if passcode-protected) a Mystery Snap and launches blind solve mode
+  const handleUnlockEnvelopeSnap = async (passcode?: string) => {
+    if (!envelopeSnap) return;
+    setUnlockingSnap(true);
+    setUnlockError(null);
+
+    try {
+      const { imageBlob, secretCaption, passcodeProof } = await unlockMysterySnapMedia(
+        envelopeSnap,
+        passcode
+      );
+
+      const isQuickSnap = envelopeSnap.pieceCount <= 16;
+      const settings: PuzzleSettings = {
+        targetPieceCount: envelopeSnap.pieceCount,
+        rows: envelopeSnap.rows,
+        cols: envelopeSnap.cols,
+        rotationEnabled: envelopeSnap.rotationEnabled,
+        sortingMode: isQuickSnap ? 'manual' : 'auto',
+        edgeDetection: isQuickSnap ? 'off' : 'corners_and_edges',
+        initialPlacement: isQuickSnap ? 'board_perimeter' : 'tray',
+        seed: envelopeSnap.seed,
+        matTheme: 'dark',
+      };
+
+      const baked = await slicePuzzleInWorker({
+        imageBlob,
+        rows: settings.rows,
+        cols: settings.cols,
+        seed: settings.seed,
+        runAutoSort: settings.sortingMode === 'auto',
+        edgeDetection: settings.edgeDetection,
+      });
+
+      const baseState = createInitialPuzzleState({
+        id: `snap-${envelopeSnap.id}`,
+        settings,
+        baked,
+      });
+      // CRITICAL: Never flash the full photo intro on Mystery Snaps!
+      const mysteryState: PuzzleState = {
+        ...baseState,
+        hasPlayedIntro: true,
+      };
+
+      let attempts: ActiveMysterySnapContext['attempts'] = [];
+      if (auth.currentUser) {
+        try {
+          attempts = await listSnapAttempts(
+            envelopeSnap.id,
+            envelopeSnap.visibility,
+            auth.currentUser.uid,
+            envelopeSnap.senderId
+          );
+        } catch {
+          attempts = [];
+        }
+      }
+
+      const existingMine = auth.currentUser
+        ? attempts.find((a) => a.solverId === auth.currentUser?.uid)
+        : undefined;
+      setMyMysteryReaction(existingMine?.reactionEmoji ?? '');
+
+      const imageUrl = URL.createObjectURL(imageBlob);
+      latestStateRef.current = mysteryState;
+
+      const mysteryContext: ActiveMysterySnapContext = {
+        snap: envelopeSnap,
+        unlockedCaption: secretCaption,
+        unlockedPasscodeProof: passcodeProof,
+        attempts,
+        isSenderPreview: auth.currentUser?.uid === envelopeSnap.senderId,
+      };
+
+      setSession((prev) => {
+        disposeSessionResources(prev);
+        return {
+          id: mysteryState.id,
+          title: `Mystery Snap from ${envelopeSnap.senderName}`,
+          imageUrl,
+          baked,
+          initialState: mysteryState,
+          isSavedToCloud: false,
+          mysteryContext,
+          mysteryBlob: imageBlob,
+        };
+      });
+
+      setPendingSnapId(null);
+      setEnvelopeSnap(null);
+      clearRouteUrl();
+    } catch (err) {
+      setUnlockError(
+        err instanceof Error ? err.message : 'Could not unlock this Mystery Snap.'
+      );
+    } finally {
+      setUnlockingSnap(false);
+    }
+  };
+
+  const handleMysteryComplete = async (elapsedSeconds: number) => {
+    const mysteryCtx = session?.mysteryContext;
+    const activeSnap = mysteryCtx?.snap;
+    const currentUser = auth.currentUser;
+    if (!activeSnap || !mysteryCtx || !currentUser) return;
+
+    try {
+      const solverName =
+        profile?.displayName ||
+        currentUser.displayName ||
+        currentUser.email?.split('@')[0] ||
+        'Player';
+      await recordSnapAttempt({
+        snapId: activeSnap.id,
+        solverId: currentUser.uid,
+        solverName,
+        passcodeProof: mysteryCtx.unlockedPasscodeProof,
+        elapsedSeconds,
+        reactionEmoji: myMysteryReaction,
+      });
+      const updatedAttempts = await listSnapAttempts(
+        activeSnap.id,
+        activeSnap.visibility,
+        currentUser.uid,
+        activeSnap.senderId
+      );
+      setSession((prev) => {
+        if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
+        return {
+          ...prev,
+          mysteryContext: {
+            ...prev.mysteryContext,
+            attempts: updatedAttempts,
+          },
+        };
+      });
+    } catch {
+      // Non-fatal if leaderboard write fails
+    }
+  };
+
+  const handleMysteryReact = async (emoji: string) => {
+    setMyMysteryReaction(emoji);
+    const mysteryCtx = session?.mysteryContext;
+    const activeSnap = mysteryCtx?.snap;
+    const currentUser = auth.currentUser;
+    if (!activeSnap || !mysteryCtx || !currentUser) return;
+
+    try {
+      const elapsed = latestStateRef.current?.elapsedSeconds ?? 0;
+      const solverName =
+        profile?.displayName ||
+        currentUser.displayName ||
+        currentUser.email?.split('@')[0] ||
+        'Player';
+      const existingAttempt = mysteryCtx.attempts.find((a) => a.solverId === currentUser.uid);
+      try {
+        await updateSnapReaction({
+          snapId: activeSnap.id,
+          solverId: currentUser.uid,
+          reactionEmoji: emoji,
+          createdAt: existingAttempt?.createdAt,
+        });
+      } catch {
+        await recordSnapAttempt({
+          snapId: activeSnap.id,
+          solverId: currentUser.uid,
+          solverName,
+          passcodeProof: mysteryCtx.unlockedPasscodeProof,
+          elapsedSeconds: elapsed,
+          reactionEmoji: emoji,
+        });
+      }
+      const updatedAttempts = await listSnapAttempts(
+        activeSnap.id,
+        activeSnap.visibility,
+        currentUser.uid,
+        activeSnap.senderId
+      );
+      setSession((prev) => {
+        if (!prev?.mysteryContext || prev.mysteryContext.snap.id !== activeSnap.id) return prev;
+        return {
+          ...prev,
+          mysteryContext: {
+            ...prev.mysteryContext,
+            attempts: updatedAttempts,
+          },
+        };
+      });
+    } catch {
+      // Non-fatal
     }
   };
 
@@ -370,7 +749,9 @@ export function App() {
       let baseSettings = session.initialState.settings;
       let title = session.title;
 
-      if (session.isSavedToCloud && auth.currentUser) {
+      if (session.mysteryBlob) {
+        imageBlob = session.mysteryBlob;
+      } else if (session.isSavedToCloud && auth.currentUser) {
         const loaded = await loadCloudPuzzle(session.id);
         if (!loaded) return;
         imageBlob = loaded.imageBlob;
@@ -400,6 +781,9 @@ export function App() {
         settings: nextSettings,
         baked,
       });
+      if (session.mysteryContext) {
+        freshState.hasPlayedIntro = true;
+      }
 
       if (session.isSavedToCloud && auth.currentUser) {
         await saveCloudPuzzleStateImmediate(freshState);
@@ -418,6 +802,8 @@ export function App() {
           initialState: freshState,
           isSavedToCloud: session.isSavedToCloud,
           unsavedMeta: session.unsavedMeta,
+          mysteryContext: session.mysteryContext,
+          mysteryBlob: session.mysteryBlob,
         };
       });
     } finally {
@@ -434,6 +820,11 @@ export function App() {
     latestStateRef.current = null;
   };
 
+  const handleSendSnapBack = () => {
+    setStudioInitialTab('create');
+    handleExitToLibrary();
+  };
+
   const handleDeletePuzzle = async (puzzleId: string) => {
     if (!auth.currentUser) return;
     try {
@@ -447,7 +838,8 @@ export function App() {
     }
   };
 
-  const hasUnsavedPuzzle = Boolean(session && !session.isSavedToCloud);
+  const hasUnsavedPuzzle = Boolean(session && !session.isSavedToCloud && !session.mysteryContext);
+  const showEnvelopeModal = Boolean(pendingSnapId || envelopeSnap);
 
   return (
     <>
@@ -462,6 +854,11 @@ export function App() {
           authBusy={authBusy}
           savedCount={library.length}
           isSavedToCloud={session.isSavedToCloud}
+          mysteryContext={session.mysteryContext}
+          myMysteryReaction={myMysteryReaction}
+          onMysteryComplete={(elapsed) => void handleMysteryComplete(elapsed)}
+          onMysteryReact={(emoji) => void handleMysteryReact(emoji)}
+          onSendSnapBack={handleSendSnapBack}
           onStateChange={(next) => {
             latestStateRef.current = next;
           }}
@@ -477,14 +874,42 @@ export function App() {
           authBusy={authBusy}
           authAlert={!authScreenOpen ? authAlert : null}
           library={library}
+          profile={profile}
+          friendships={friendships}
+          receivedSnaps={receivedSnaps}
+          sentSnaps={sentSnaps}
+          initialTab={studioInitialTab}
           isBusy={isBusy}
           progressInfo={progressInfo}
+          onProfileUpdated={setProfile}
+          onOpenSnap={handleOpenInboxSnap}
           onOpenAuth={handleOpenAuthScreen}
           onSignOut={() => void handleSignOut()}
           onDismissAuthAlert={() => setAuthAlert(null)}
           onStartNewPuzzle={(cfg) => void handleStartNewPuzzle(cfg)}
           onResumePuzzle={(id) => void handleResumePuzzle(id)}
           onDeletePuzzle={(id) => void handleDeletePuzzle(id)}
+        />
+      )}
+
+      {showEnvelopeModal && (
+        <MysteryEnvelopeModal
+          snap={envelopeSnap}
+          loading={envelopeLoading}
+          loadError={envelopeError}
+          requiresSignIn={envelopeRequiresAuth}
+          user={user}
+          unlocking={unlockingSnap}
+          unlockError={unlockError}
+          onUnlock={(passcode) => void handleUnlockEnvelopeSnap(passcode)}
+          onOpenAuth={handleOpenAuthScreen}
+          onClose={() => {
+            setPendingSnapId(null);
+            setEnvelopeSnap(null);
+            setEnvelopeError(null);
+            setUnlockError(null);
+            clearRouteUrl();
+          }}
         />
       )}
 

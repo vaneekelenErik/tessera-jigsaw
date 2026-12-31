@@ -1,5 +1,21 @@
 import { useState } from 'react';
-import { Award, Clock, Eye, Grid3x3, Plus, RotateCcw } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import {
+  Award,
+  Clock,
+  Eye,
+  Grid3x3,
+  Plus,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import {
+  SNAP_REACTION_EMOJIS,
+  type ActiveMysterySnapContext,
+} from '../types/social';
+import type { AuthScreenMode } from './AuthScreen';
 
 interface CompletionModalProps {
   title: string;
@@ -8,6 +24,12 @@ interface CompletionModalProps {
   rows: number;
   cols: number;
   rotationEnabled: boolean;
+  mysteryContext?: ActiveMysterySnapContext;
+  user?: User | null;
+  myReaction?: string;
+  onReact?: (emoji: string) => void;
+  onSendSnapBack?: () => void;
+  onOpenAuth?: (mode: AuthScreenMode) => void;
   onReplay: () => void;
   onNewPuzzle: () => void;
 }
@@ -30,6 +52,12 @@ export function CompletionModal({
   rows,
   cols,
   rotationEnabled,
+  mysteryContext,
+  user,
+  myReaction,
+  onReact,
+  onSendSnapBack,
+  onOpenAuth,
   onReplay,
   onNewPuzzle,
 }: CompletionModalProps) {
@@ -50,33 +78,106 @@ export function CompletionModal({
     );
   }
 
+  const isMystery = Boolean(mysteryContext);
+  const snap = mysteryContext?.snap;
+  const unlockedCaption = mysteryContext?.unlockedCaption?.trim() || '';
+  const attempts = mysteryContext?.attempts ?? [];
+
   return (
     <div id="completion-reveal-card" className="completion-overlay" role="dialog" aria-label="Puzzle complete">
-      <div className="completion-card">
+      <div className={`completion-card${isMystery ? ' is-mystery-reveal' : ''}`}>
         <div className="completion-badge">
-          <Award size={20} />
-          <span>Puzzle Complete</span>
+          {isMystery ? <Sparkles size={18} /> : <Award size={20} />}
+          <span>{isMystery ? 'Mystery Snap Unlocked!' : 'Puzzle Complete'}</span>
         </div>
 
-        <h2 className="completion-title">{title}</h2>
-        <p className="completion-subtitle">
-          All {totalPieces} pieces connected.
-        </p>
+        <h2 className="completion-title">
+          {isMystery && snap ? `From ${snap.senderName}` : title}
+        </h2>
+
+        {isMystery && unlockedCaption ? (
+          <blockquote className="mystery-reveal-caption">
+            “{unlockedCaption}”
+          </blockquote>
+        ) : (
+          <p className="completion-subtitle">
+            All {totalPieces} pieces connected.
+          </p>
+        )}
 
         <div className="completion-stats">
           <div className="completion-stat">
             <Clock size={16} />
             <span className="stat-val">{formatDuration(elapsedSeconds)}</span>
-            <span className="stat-lbl">Time</span>
+            <span className="stat-lbl">Your Time</span>
           </div>
           <div className="completion-stat">
             <Grid3x3 size={16} />
             <span className="stat-val">{totalPieces}</span>
             <span className="stat-lbl">
-              {cols}×{rows} · {rotationEnabled ? '90° Rotation' : 'Upright'}
+              {cols}×{rows} · {rotationEnabled ? '90° Turns' : 'Upright'}
             </span>
           </div>
         </div>
+
+        {/* Mystery Snap Emoji Reaction Bar */}
+        {isMystery && (
+          <div className="mystery-reaction-block">
+            <span className="mystery-reaction-label">
+              {user ? 'React to this Snap' : 'Sign in to send a reaction & post your time'}
+            </span>
+            {user ? (
+              <div className="mystery-reaction-row" role="group" aria-label="Emoji reactions">
+                {SNAP_REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={`mystery-emoji-btn${myReaction === emoji ? ' is-selected' : ''}`}
+                    onClick={() => onReact?.(emoji)}
+                    aria-label={`React with ${emoji}`}
+                    aria-pressed={myReaction === emoji}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn-secondary-soft"
+                onClick={() => onOpenAuth?.('signup')}
+              >
+                Sign in with Google
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Group / Friend Solve Leaderboard */}
+        {isMystery && attempts.length > 0 && (
+          <div className="mystery-leaderboard">
+            <div className="mystery-leaderboard-head">
+              <Trophy size={13} />
+              <span>Unlocked by {attempts.length} {attempts.length === 1 ? 'player' : 'players'}</span>
+            </div>
+            <ul className="mystery-leaderboard-list">
+              {attempts.slice(0, 5).map((att, idx) => (
+                <li key={att.solverId} className="mystery-leaderboard-item">
+                  <span className="mystery-lb-rank">#{idx + 1}</span>
+                  <span className="mystery-lb-name">{att.solverName}</span>
+                  {att.reactionEmoji && (
+                    <span className="mystery-lb-emoji" aria-hidden="true">
+                      {att.reactionEmoji}
+                    </span>
+                  )}
+                  <span className="mystery-lb-time mono-num">
+                    {formatDuration(att.elapsedSeconds)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="completion-actions">
           <button
@@ -85,7 +186,7 @@ export function CompletionModal({
             onClick={() => setAdmiring(true)}
           >
             <Eye size={15} />
-            <span>Admire Photo</span>
+            <span>Admire</span>
           </button>
           <button
             type="button"
@@ -96,15 +197,27 @@ export function CompletionModal({
             <RotateCcw size={15} />
             <span>Replay</span>
           </button>
-          <button
-            type="button"
-            id="btn-completion-new-puzzle"
-            className="btn-primary-warm"
-            onClick={onNewPuzzle}
-          >
-            <Plus size={15} />
-            <span>New Puzzle</span>
-          </button>
+          {isMystery && onSendSnapBack ? (
+            <button
+              type="button"
+              id="btn-send-snap-back"
+              className="btn-primary-warm"
+              onClick={onSendSnapBack}
+            >
+              <Send size={15} />
+              <span>Send One Back</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              id="btn-completion-new-puzzle"
+              className="btn-primary-warm"
+              onClick={onNewPuzzle}
+            >
+              <Plus size={15} />
+              <span>New Puzzle</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

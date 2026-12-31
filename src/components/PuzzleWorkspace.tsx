@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Eye,
+  EyeOff,
   Hand,
   Inbox,
+  Lock,
   Maximize,
   Minus,
   PanelRight,
@@ -26,6 +29,7 @@ import type {
   Tray,
   TrayDockMode,
 } from '../types/puzzle';
+import type { ActiveMysterySnapContext } from '../types/social';
 import { computeProgressStats } from '../engine/unionFind';
 import { runAdaptiveColorSort } from '../engine/oklab';
 import { audioEngine } from '../engine/audio';
@@ -52,6 +56,11 @@ interface PuzzleWorkspaceProps {
   authBusy: boolean;
   savedCount: number;
   isSavedToCloud: boolean;
+  mysteryContext?: ActiveMysterySnapContext;
+  myMysteryReaction?: string;
+  onMysteryComplete?: (elapsedSeconds: number) => void;
+  onMysteryReact?: (emoji: string) => void;
+  onSendSnapBack?: () => void;
   onStateChange?: (state: PuzzleState) => void;
   onOpenAuth: (mode: AuthScreenMode) => void;
   onSignOut: () => void;
@@ -68,6 +77,11 @@ export function PuzzleWorkspace({
   authBusy,
   savedCount,
   isSavedToCloud,
+  mysteryContext,
+  myMysteryReaction,
+  onMysteryComplete,
+  onMysteryReact,
+  onSendSnapBack,
   onStateChange,
   onOpenAuth,
   onSignOut,
@@ -86,6 +100,8 @@ export function PuzzleWorkspace({
   const [externalDropSignal, setExternalDropSignal] = useState(0);
   const [syncStatus, setSyncStatus] = useState<'saving' | 'saved' | 'error'>('saved');
   const [showSaveNudge, setShowSaveNudge] = useState(false);
+  const [blurHintUsed, setBlurHintUsed] = useState(false);
+  const [showBlurHint, setShowBlurHint] = useState(false);
 
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -111,9 +127,22 @@ export function PuzzleWorkspace({
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
 
+  const onMysteryCompleteRef = useRef(onMysteryComplete);
+  onMysteryCompleteRef.current = onMysteryComplete;
+  const mysteryCompletedReportedRef = useRef(initialState.completed);
+
   const saverRef = useRef(createDebouncedCloudStateSaver(700, setSyncStatus));
   const toastTimerRef = useRef<number | null>(null);
+  const blurHintTimerRef = useRef<number | null>(null);
   const undoReturnSnapshotRef = useRef<PieceState[] | null>(null);
+
+  // Report Mystery Snap completion once when the final piece locks in
+  useEffect(() => {
+    if (mysteryContext && puzzleState.completed && !mysteryCompletedReportedRef.current) {
+      mysteryCompletedReportedRef.current = true;
+      onMysteryCompleteRef.current?.(puzzleState.elapsedSeconds);
+    }
+  }, [mysteryContext, puzzleState.completed, puzzleState.elapsedSeconds]);
 
   // Close Table Settings popover on outside click or Escape
   useEffect(() => {
@@ -150,11 +179,11 @@ export function PuzzleWorkspace({
     }, options?.durationMs ?? (canUndo ? 6500 : 2400));
   }, []);
 
-  const isIntroActive = !puzzleState.hasPlayedIntro && !puzzleState.completed;
+  const isIntroActive = !mysteryContext && !puzzleState.hasPlayedIntro && !puzzleState.completed;
 
-  // Show gentle top-right Save Progress nudge AFTER the intro finishes and tray is visible (only when signed out)
+  // Show gentle Save Progress nudge AFTER the intro finishes (solo unsaved puzzles only; Mystery Snaps invite at reveal)
   useEffect(() => {
-    if (user || isSavedToCloud || isIntroActive) {
+    if (user || isSavedToCloud || isIntroActive || mysteryContext) {
       setShowSaveNudge(false);
       return;
     }
@@ -162,7 +191,7 @@ export function PuzzleWorkspace({
       setShowSaveNudge(true);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [user, isSavedToCloud, isIntroActive]);
+  }, [user, isSavedToCloud, isIntroActive, mysteryContext]);
 
   // Confirm with a calm toast when a guest puzzle finishes syncing after signing in
   useEffect(() => {
@@ -693,6 +722,30 @@ export function PuzzleWorkspace({
     return puzzleState.trays.find((t) => t.id === boardDragOverTray.trayId)?.label ?? null;
   }, [boardDragOverTray, puzzleState.trays]);
 
+  const isQuickSnapNoTray = useMemo(() => {
+    if (!mysteryContext) return false;
+    return (
+      puzzleState.settings.initialPlacement === 'board_perimeter' &&
+      puzzleState.pieces.every((p) => p.location === 'board')
+    );
+  }, [mysteryContext, puzzleState.settings.initialPlacement, puzzleState.pieces]);
+
+  const handleTriggerBlurHint = () => {
+    if (!mysteryContext?.snap.allowBlurHint || blurHintUsed) return;
+    setBlurHintUsed(true);
+    setShowBlurHint(true);
+    if (blurHintTimerRef.current !== null) window.clearTimeout(blurHintTimerRef.current);
+    blurHintTimerRef.current = window.setTimeout(() => {
+      setShowBlurHint(false);
+    }, 2200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (blurHintTimerRef.current !== null) window.clearTimeout(blurHintTimerRef.current);
+    };
+  }, []);
+
   return (
     <main className={`workspace-root mat-theme-${puzzleState.settings.matTheme}`}>
       {/* 90%+ Viewport GPU-Accelerated PixiJS v8 Board */}
@@ -702,10 +755,10 @@ export function PuzzleWorkspace({
         imageUrl={imageUrl}
         settings={puzzleState.settings}
         initialPieces={puzzleState.pieces}
-        playIntro={!puzzleState.hasPlayedIntro && !puzzleState.completed}
+        playIntro={!mysteryContext && !puzzleState.hasPlayedIntro && !puzzleState.completed}
         completed={puzzleState.completed}
         matTheme={puzzleState.settings.matTheme}
-        ghostOverlayOpacity={ghostOpacity}
+        ghostOverlayOpacity={mysteryContext && !puzzleState.completed ? 0 : ghostOpacity}
         selectedTapPieceId={selectedTapPieceId}
         onPiecesMutated={handlePiecesMutated}
         onIntroFinished={handleIntroFinished}
@@ -717,8 +770,32 @@ export function PuzzleWorkspace({
         onZoomChange={setZoomPercent}
       />
 
+      {/* Mystery Snap Header Banner (when tray is hidden in Quick Snap mode) */}
+      {mysteryContext && !puzzleState.completed && isQuickSnapNoTray && (
+        <div className="mystery-top-pill" role="status">
+          <Lock size={13} />
+          <span>
+            Mystery Snap from <strong>{mysteryContext.snap.senderName}</strong>
+            {mysteryContext.snap.teaserHint ? ` · “${mysteryContext.snap.teaserHint}”` : ''}
+          </span>
+        </div>
+      )}
+
+      {/* Optional 1-Time 2-second Heavily Blurred Color Hint Overlay */}
+      {showBlurHint && mysteryContext && !puzzleState.completed && (
+        <div className="mystery-blur-hint-overlay" role="status" aria-live="polite">
+          <img
+            src={imageUrl}
+            alt="Blurred color hint"
+            className="mystery-blur-hint-img"
+            draggable={false}
+          />
+          <span className="mystery-blur-hint-label">Color Hint (2s)</span>
+        </div>
+      )}
+
       {/* Modular Frosted-Glass Pull-Down / Side-Dockable Trays */}
-      {!puzzleState.completed ? (
+      {!puzzleState.completed && !isQuickSnapNoTray ? (
         <TranslucentTray
           baked={baked}
           trays={puzzleState.trays}
@@ -740,7 +817,7 @@ export function PuzzleWorkspace({
               authBusy={authBusy}
               savedCount={savedCount}
               variant="workspace"
-              hasUnsavedPuzzle={!isSavedToCloud}
+              hasUnsavedPuzzle={!isSavedToCloud && !mysteryContext}
               showSaveNudge={showSaveNudge}
               onDismissSaveNudge={() => setShowSaveNudge(false)}
               onOpenAuth={onOpenAuth}
@@ -766,7 +843,7 @@ export function PuzzleWorkspace({
             authBusy={authBusy}
             savedCount={savedCount}
             variant="workspace"
-            hasUnsavedPuzzle={!isSavedToCloud}
+            hasUnsavedPuzzle={!isSavedToCloud && !mysteryContext}
             showSaveNudge={showSaveNudge}
             onDismissSaveNudge={() => setShowSaveNudge(false)}
             onOpenAuth={onOpenAuth}
@@ -937,18 +1014,20 @@ export function PuzzleWorkspace({
                 <span className="hide-xs">Tidy</span>
               </button>
 
-              <button
-                type="button"
-                id="btn-return-loose-to-trays"
-                className="hud-pill-btn"
-                onClick={handleReturnLooseToTrays}
-                title={`Put ${looseBoardCount} loose ${looseBoardCount === 1 ? 'piece' : 'pieces'} back in ${looseBoardCount === 1 ? 'its tray' : 'their trays'} (keeps joined sections)`}
-                aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
-              >
-                <Inbox size={14} />
-                <span className="hide-xs">Put Back</span>
-                <span className="hud-count-badge">{looseBoardCount}</span>
-              </button>
+              {!isQuickSnapNoTray && (
+                <button
+                  type="button"
+                  id="btn-return-loose-to-trays"
+                  className="hud-pill-btn"
+                  onClick={handleReturnLooseToTrays}
+                  title={`Put ${looseBoardCount} loose ${looseBoardCount === 1 ? 'piece' : 'pieces'} back in ${looseBoardCount === 1 ? 'its tray' : 'their trays'} (keeps joined sections)`}
+                  aria-label={`Put ${looseBoardCount} loose board ${looseBoardCount === 1 ? 'piece' : 'pieces'} back into ${looseBoardCount === 1 ? 'its tray' : 'their trays'}`}
+                >
+                  <Inbox size={14} />
+                  <span className="hide-xs">Put Back</span>
+                  <span className="hud-count-badge">{looseBoardCount}</span>
+                </button>
+              )}
             </>
           )}
 
@@ -1129,13 +1208,39 @@ export function PuzzleWorkspace({
           </div>
         </div>
 
-        {/* Right: Reference Image Peek Corner Thumbnail */}
+        {/* Right: Reference Image Peek (Hidden in Mystery Mode until solved!) */}
         <div className="hud-peek-slot">
-          <ReferencePeek
-            imageUrl={imageUrl}
-            title={title}
-            onGhostOpacityChange={setGhostOpacity}
-          />
+          {mysteryContext && !puzzleState.completed ? (
+            mysteryContext.snap.allowBlurHint ? (
+              <button
+                type="button"
+                id="btn-mystery-blur-hint"
+                className={`mystery-hint-hud-btn${blurHintUsed ? ' is-used' : ''}`}
+                disabled={blurHintUsed}
+                onClick={handleTriggerBlurHint}
+                title={blurHintUsed ? 'Color hint already used' : 'Use 1-time 2s blurry color hint'}
+                aria-label={blurHintUsed ? 'Color hint already used' : 'Use blurry color hint'}
+              >
+                <Eye size={15} />
+                <span>{blurHintUsed ? 'Used' : 'Hint'}</span>
+              </button>
+            ) : (
+              <div
+                className="mystery-blind-badge"
+                title="Blind Mystery Mode — piece together to reveal the photo"
+                aria-label="Blind mystery mode active"
+              >
+                <EyeOff size={15} />
+                <span className="hide-xs">Blind</span>
+              </div>
+            )
+          ) : (
+            <ReferencePeek
+              imageUrl={imageUrl}
+              title={title}
+              onGhostOpacityChange={setGhostOpacity}
+            />
+          )}
         </div>
       </div>
 
@@ -1148,6 +1253,12 @@ export function PuzzleWorkspace({
           rows={puzzleState.settings.rows}
           cols={puzzleState.settings.cols}
           rotationEnabled={puzzleState.settings.rotationEnabled}
+          mysteryContext={mysteryContext}
+          user={user}
+          myReaction={myMysteryReaction}
+          onReact={onMysteryReact}
+          onSendSnapBack={onSendSnapBack}
+          onOpenAuth={onOpenAuth}
           onReplay={onReplayPuzzle}
           onNewPuzzle={handleBack}
         />

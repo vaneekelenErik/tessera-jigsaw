@@ -567,14 +567,18 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
         const availW = Math.max(180, vw - leftSafe - rightSafe);
         const availH = Math.max(160, vh - topSafe - bottomSafe);
 
-        // If board has scattered pieces around perimeter, fit softly around board + padding
-        const padFactor = settingsRef.current.initialPlacement === 'board_perimeter' ? 1.32 : 1.08;
+        // If board has scattered pieces around perimeter (e.g. Quick Snap), frame all scattered pieces cleanly
+        const isPerimeter =
+          settingsRef.current.initialPlacement === 'board_perimeter' && !completedRef.current;
+        const targetW = isPerimeter
+          ? baked.boardWidth + baked.pieceWidth * 2.6
+          : baked.boardWidth * 1.08;
+        const targetH = isPerimeter
+          ? baked.boardHeight + baked.pieceHeight * 2.6
+          : baked.boardHeight * 1.08;
         const scale = Math.max(
           MIN_ZOOM,
-          Math.min(
-            MAX_ZOOM,
-            Math.min(availW / (baked.boardWidth * padFactor), availH / (baked.boardHeight * padFactor))
-          )
+          Math.min(MAX_ZOOM, Math.min(availW / targetW, availH / targetH))
         );
         camera.scale = scale;
         camera.x = leftSafe + (availW - baked.boardWidth * scale) / 2;

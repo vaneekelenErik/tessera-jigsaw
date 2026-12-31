@@ -1,0 +1,545 @@
+import { useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Lock,
+  Send,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
+import { computeAspectGrid } from '../engine/grid';
+import { createMysterySnap } from '../storage/snaps';
+import { getFriendPeerInfo } from '../storage/friends';
+import type {
+  FriendshipRecord,
+  MysterySnapDoc,
+  PublicUserProfile,
+  SnapExpiryOption,
+  SnapVisibility,
+} from '../types/social';
+
+interface SendSnapModalProps {
+  isOpen: boolean;
+  senderProfile: PublicUserProfile | null;
+  imageBlob: Blob | null;
+  imageWidth: number;
+  imageHeight: number;
+  previewUrl: string | null;
+  friendships: FriendshipRecord[];
+  initialRecipientUid?: string | null;
+  onClose: () => void;
+  onOpenFriendsTab: () => void;
+  onSnapCreated?: (snap: MysterySnapDoc) => void;
+}
+
+const SNAP_PIECE_PRESETS = [
+  { count: 6, label: '6', tag: 'Instant' },
+  { count: 9, label: '9', tag: 'Quick' },
+  { count: 12, label: '12', tag: 'Fun' },
+  { count: 24, label: '24', tag: 'Postcard' },
+  { count: 50, label: '50', tag: 'Challenge' },
+] as const;
+
+export function SendSnapModal({
+  isOpen,
+  senderProfile,
+  imageBlob,
+  imageWidth,
+  imageHeight,
+  previewUrl,
+  friendships,
+  initialRecipientUid,
+  onClose,
+  onOpenFriendsTab,
+  onSnapCreated,
+}: SendSnapModalProps) {
+  const acceptedFriends = useMemo(() => {
+    if (!senderProfile) return [];
+    return friendships
+      .filter((f) => f.status === 'accepted')
+      .map((f) => getFriendPeerInfo(f, senderProfile.uid));
+  }, [friendships, senderProfile]);
+
+  const [visibility, setVisibility] = useState<SnapVisibility>(
+    initialRecipientUid ? 'friends_only' : acceptedFriends.length > 0 ? 'friends_only' : 'passcode_link'
+  );
+  const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>(
+    initialRecipientUid ? [initialRecipientUid] : []
+  );
+  const [targetPieces, setTargetPieces] = useState<number>(9);
+  const [rotationEnabled, setRotationEnabled] = useState(false);
+  const [allowBlurHint, setAllowBlurHint] = useState(false);
+  const [teaserHint, setTeaserHint] = useState('');
+  const [secretCaption, setSecretCaption] = useState('');
+  const [passcode, setPasscode] = useState('');
+  const [passcodeHint, setPasscodeHint] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [expiry, setExpiry] = useState<SnapExpiryOption>('7d');
+
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdResult, setCreatedResult] = useState<{
+    snap: MysterySnapDoc;
+    shareUrl: string;
+    usedPasscode: string;
+  } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const gridInfo = useMemo(
+    () => computeAspectGrid(imageWidth || 1200, imageHeight || 900, targetPieces),
+    [imageWidth, imageHeight, targetPieces]
+  );
+
+  if (!isOpen || !imageBlob || !senderProfile) return null;
+
+  const toggleFriend = (uid: string) => {
+    setSelectedFriendUids((prev) => {
+      if (prev.includes(uid)) return prev.filter((id) => id !== uid);
+      if (prev.length >= 7) {
+        setError('You can send a private Friends-Only Snap to up to 7 friends at once.');
+        return prev;
+      }
+      setError(null);
+      return [...prev, uid];
+    });
+  };
+
+  const handleSend = async () => {
+    setError(null);
+    if (visibility === 'friends_only' && selectedFriendUids.length === 0) {
+      setError('Pick at least one friend, or switch to Passcode Link / Public Link.');
+      return;
+    }
+    if (visibility === 'passcode_link' && passcode.trim().length < 4) {
+      setError('Enter a secret passcode (at least 4 characters) to encrypt this Snap.');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const recipientNames = selectedFriendUids.map(
+        (uid) => acceptedFriends.find((f) => f.uid === uid)?.displayName ?? 'Friend'
+      );
+
+      const res = await createMysterySnap({
+        sender: senderProfile,
+        imageBlob,
+        visibility,
+        recipientIds: visibility === 'friends_only' ? selectedFriendUids : [],
+        recipientNames: visibility === 'friends_only' ? recipientNames : [],
+        rows: gridInfo.rows,
+        cols: gridInfo.cols,
+        rotationEnabled,
+        allowBlurHint,
+        teaserHint,
+        secretCaption,
+        passcode: visibility === 'passcode_link' ? passcode.trim() : undefined,
+        passcodeHint: visibility === 'passcode_link' ? passcodeHint.trim() : undefined,
+        expiry,
+      });
+
+      setCreatedResult({
+        snap: res.snap,
+        shareUrl: res.shareUrl,
+        usedPasscode: visibility === 'passcode_link' ? passcode.trim() : '',
+      });
+      onSnapCreated?.(res.snap);
+    } catch (err) {
+      setError(
+        err instanceof Error && !err.message.startsWith('{')
+          ? err.message
+          : 'Could not send this Mystery Snap right now. Please try again.'
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!createdResult) return;
+    try {
+      await navigator.clipboard.writeText(createdResult.shareUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!createdResult || typeof navigator === 'undefined' || !navigator.share) {
+      await handleCopyLink();
+      return;
+    }
+    const text =
+      createdResult.snap.visibility === 'passcode_link'
+        ? `I sent you a locked ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Ask me for the secret passcode to unlock and solve it.`
+        : `I sent you a ${createdResult.snap.pieceCount}-piece Mystery Snap on Tessera! Piece it together to see what I sent.`;
+    try {
+      await navigator.share({
+        title: 'Tessera Mystery Snap',
+        text,
+        url: createdResult.shareUrl,
+      });
+    } catch {
+      // User dismissed share sheet
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Send Mystery Snap"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !sending) onClose();
+      }}
+    >
+      <div className="send-snap-modal">
+        <div className="send-snap-header">
+          <div className="send-snap-title-wrap">
+            <span className="send-snap-badge">
+              <Sparkles size={13} /> Mystery Snap
+            </span>
+            <h2>{createdResult ? 'Snap Ready to Solve!' : 'Send as Mystery Puzzle'}</h2>
+          </div>
+          <button
+            type="button"
+            className="modal-close-btn"
+            onClick={onClose}
+            disabled={sending}
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {createdResult ? (
+          <div className="send-snap-success">
+            <div className="send-snap-success-icon">
+              <ShieldCheck size={28} />
+            </div>
+
+            {createdResult.snap.visibility === 'friends_only' ? (
+              <p className="send-snap-success-copy">
+                Sent privately to{' '}
+                <strong>{createdResult.snap.recipientNames.join(', ')}</strong>. It’s waiting in
+                their Tessera Inbox — nobody else can open it, even with the link.
+              </p>
+            ) : createdResult.snap.visibility === 'passcode_link' ? (
+              <>
+                <p className="send-snap-success-copy">
+                  Your photo is <strong>end-to-end encrypted</strong> with your passcode. Share the
+                  link below, then tell your friend the secret code separately!
+                </p>
+                <div className="snap-passcode-summary">
+                  <span>Secret passcode:</span>
+                  <strong className="mono-num">{createdResult.usedPasscode}</strong>
+                </div>
+              </>
+            ) : (
+              <p className="send-snap-success-copy">
+                Anyone with this spoiler-free link can piece your{' '}
+                <strong>{createdResult.snap.pieceCount}-piece</strong> puzzle together to reveal
+                your photo.
+              </p>
+            )}
+
+            <div className="snap-share-url-box">
+              <input
+                type="text"
+                readOnly
+                value={createdResult.shareUrl}
+                className="snap-share-url-input mono-num"
+                aria-label="Shareable Mystery Snap link"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button
+                type="button"
+                id="btn-copy-snap-url"
+                className="btn-secondary-soft"
+                onClick={() => void handleCopyLink()}
+              >
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="send-snap-footer">
+              <button type="button" className="btn-secondary-soft" onClick={onClose}>
+                Done
+              </button>
+              <button
+                type="button"
+                id="btn-native-share-snap"
+                className="btn-primary-warm"
+                onClick={() => void handleNativeShare()}
+              >
+                <Share2 size={15} />
+                <span>Share Link</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="send-snap-body">
+            {/* Compact Photo Preview + Privacy Summary */}
+            <div className="send-snap-preview-strip">
+              {previewUrl && (
+                <img src={previewUrl} alt="Mystery Snap preview" className="send-snap-mini-thumb" />
+              )}
+              <div className="send-snap-mini-meta">
+                <strong>Blind Reveal Puzzle</strong>
+                <span>
+                  {gridInfo.actualCount} pieces ({gridInfo.cols}×{gridInfo.rows}) · Reference Peek
+                  hidden until solved
+                </span>
+              </div>
+            </div>
+
+            {/* 1. Privacy & Access Control Selector */}
+            <div className="snap-field-group">
+              <span className="snap-field-label">Who can open this Snap?</span>
+              <div className="snap-visibility-grid" role="radiogroup" aria-label="Snap privacy mode">
+                <button
+                  type="button"
+                  id="btn-vis-friends"
+                  role="radio"
+                  aria-checked={visibility === 'friends_only'}
+                  className={`snap-vis-card${visibility === 'friends_only' ? ' is-active' : ''}`}
+                  onClick={() => setVisibility('friends_only')}
+                >
+                  <Users size={16} />
+                  <strong>Friends Only</strong>
+                  <span>Locked to chosen accounts</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-vis-passcode"
+                  role="radio"
+                  aria-checked={visibility === 'passcode_link'}
+                  className={`snap-vis-card${visibility === 'passcode_link' ? ' is-active' : ''}`}
+                  onClick={() => setVisibility('passcode_link')}
+                >
+                  <KeyRound size={16} />
+                  <strong>Passcode Link</strong>
+                  <span>AES-256 encrypted link</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-vis-public"
+                  role="radio"
+                  aria-checked={visibility === 'public_link'}
+                  className={`snap-vis-card${visibility === 'public_link' ? ' is-active' : ''}`}
+                  onClick={() => setVisibility('public_link')}
+                >
+                  <Globe size={16} />
+                  <strong>Public Link</strong>
+                  <span>Anyone with link</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Conditional Privacy Options */}
+            {visibility === 'friends_only' && (
+              <div className="snap-privacy-panel">
+                {acceptedFriends.length === 0 ? (
+                  <div className="snap-empty-friends">
+                    <p>You haven’t added any friends yet.</p>
+                    <button
+                      type="button"
+                      className="btn-secondary-soft"
+                      onClick={() => {
+                        onClose();
+                        onOpenFriendsTab();
+                      }}
+                    >
+                      <Users size={14} />
+                      <span>Add Friends in Inbox</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="snap-friend-picker">
+                    {acceptedFriends.map((friend) => {
+                      const picked = selectedFriendUids.includes(friend.uid);
+                      return (
+                        <button
+                          key={friend.uid}
+                          type="button"
+                          className={`snap-friend-chip${picked ? ' is-selected' : ''}`}
+                          onClick={() => toggleFriend(friend.uid)}
+                          aria-pressed={picked}
+                        >
+                          <span className="snap-friend-check">
+                            {picked ? <Check size={12} /> : null}
+                          </span>
+                          <span>{friend.displayName}</span>
+                          {friend.handle && <small>@{friend.handle}</small>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {visibility === 'passcode_link' && (
+              <div className="snap-privacy-panel">
+                <div className="snap-passcode-row">
+                  <div className="snap-input-wrap">
+                    <Lock size={14} className="snap-input-icon" />
+                    <input
+                      type={showPasscode ? 'text' : 'password'}
+                      id="input-snap-passcode"
+                      className="snap-text-input has-icon"
+                      placeholder="Secret passcode (4–32 chars)"
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      maxLength={32}
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      className="snap-input-eye"
+                      onClick={() => setShowPasscode((v) => !v)}
+                      aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                    >
+                      {showPasscode ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  id="input-snap-passcode-hint"
+                  className="snap-text-input"
+                  placeholder="Optional passcode hint (e.g. Our dog's name)"
+                  value={passcodeHint}
+                  onChange={(e) => setPasscodeHint(e.target.value)}
+                  maxLength={100}
+                />
+              </div>
+            )}
+
+            {/* 2. Piece Count (Quick Snap to Challenge) */}
+            <div className="snap-field-group">
+              <div className="snap-field-row">
+                <span className="snap-field-label">Puzzle Size</span>
+                <span className="grid-readout mono-num">
+                  {gridInfo.actualCount} pcs · {gridInfo.cols}×{gridInfo.rows}
+                </span>
+              </div>
+              <div className="snap-size-row">
+                {SNAP_PIECE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.count}
+                    type="button"
+                    id={`btn-snap-size-${preset.count}`}
+                    className={`snap-size-chip${targetPieces === preset.count ? ' is-active' : ''}`}
+                    onClick={() => setTargetPieces(preset.count)}
+                  >
+                    <strong className="mono-num">{preset.label}</strong>
+                    <span>{preset.tag}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Teaser & Secret Caption */}
+            <div className="snap-field-group">
+              <input
+                type="text"
+                id="input-snap-teaser"
+                className="snap-text-input"
+                placeholder="Teaser on envelope (optional, e.g. Guess where we landed ✈️)"
+                value={teaserHint}
+                onChange={(e) => setTeaserHint(e.target.value)}
+                maxLength={120}
+              />
+              <input
+                type="text"
+                id="input-snap-secret-caption"
+                className="snap-text-input"
+                placeholder="Secret note revealed at 100% (optional)"
+                value={secretCaption}
+                onChange={(e) => setSecretCaption(e.target.value)}
+                maxLength={280}
+              />
+            </div>
+
+            {/* 4. Modifiers & Expiry */}
+            <div className="snap-options-row">
+              <label className="snap-checkbox-pill">
+                <input
+                  type="checkbox"
+                  checked={rotationEnabled}
+                  onChange={(e) => setRotationEnabled(e.target.checked)}
+                />
+                <span>90° Spin</span>
+              </label>
+              <label className="snap-checkbox-pill">
+                <input
+                  type="checkbox"
+                  checked={allowBlurHint}
+                  onChange={(e) => setAllowBlurHint(e.target.checked)}
+                />
+                <span>Allow 1 blurry hint</span>
+              </label>
+              <div className="snap-expiry-pills" role="group" aria-label="Auto-expire">
+                {(
+                  [
+                    { id: '24h', label: '24h' },
+                    { id: '7d', label: '7d' },
+                    { id: 'never', label: 'Keep' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`snap-expiry-btn${expiry === opt.id ? ' is-active' : ''}`}
+                    onClick={() => setExpiry(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {error && (
+              <div className="studio-alert is-error" role="alert">
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="send-snap-footer">
+              <button
+                type="button"
+                className="btn-secondary-soft"
+                onClick={onClose}
+                disabled={sending}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                id="btn-confirm-send-snap"
+                className="btn-primary-warm"
+                onClick={() => void handleSend()}
+                disabled={sending}
+              >
+                <Send size={15} />
+                <span>{sending ? 'Encrypting & Sending…' : 'Create Mystery Snap'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -10,7 +10,7 @@ export function computeAspectGrid(
   imageHeight: number,
   targetPieces: number
 ): { rows: number; cols: number; actualCount: number } {
-  const clampedTarget = Math.max(12, Math.min(850, Math.round(targetPieces)));
+  const clampedTarget = Math.max(4, Math.min(850, Math.round(targetPieces)));
   const aspect = Math.max(0.25, Math.min(4.0, imageWidth / Math.max(1, imageHeight)));
 
   let bestCols = Math.max(2, Math.round(Math.sqrt(clampedTarget * aspect)));
