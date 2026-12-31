@@ -5386,3 +5386,195 @@ button,
   flex: 1 1 130px;
   justify-content: center;
 }
+
+/* One-Time @handle Onboarding Step (SendSnapModal) */
+.snap-handle-onboard-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #fbf6f0;
+  border: 1px solid rgba(196, 98, 56, 0.22);
+}
+
+.snap-handle-onboard-copy {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #4f443c;
+}
+
+.snap-handle-hint {
+  font-size: 0.76rem;
+  color: #7d6f64;
+}
+
+/* Profile Menu Inline @handle Viewer & Editor */
+.profile-handle-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(196, 98, 56, 0.07);
+  border: 1px solid rgba(196, 98, 56, 0.18);
+}
+
+.profile-option-panel.is-workspace .profile-handle-section {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.profile-handle-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-handle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8f4627;
+}
+
+.profile-option-panel.is-workspace .profile-handle-label {
+  color: #e39a74;
+}
+
+.profile-handle-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #6b5f55;
+  cursor: pointer;
+}
+
+.profile-handle-edit-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #2b231e;
+}
+
+.profile-option-panel.is-workspace .profile-handle-edit-btn {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.profile-option-panel.is-workspace .profile-handle-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.profile-handle-display-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profile-handle-value {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #2b231e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-option-panel.is-workspace .profile-handle-value {
+  color: #f6f1ea;
+}
+
+.profile-handle-invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 98, 56, 0.28);
+  background: #ffffff;
+  color: #8f4627;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.profile-handle-invite-btn:hover {
+  background: #fdf2ea;
+}
+
+.profile-option-panel.is-workspace .profile-handle-invite-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f6f1ea;
+}
+
+.profile-handle-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-handle-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(60, 45, 35, 0.18);
+  background: #ffffff;
+  color: #2b231e;
+  font-size: 0.82rem;
+}
+
+.profile-option-panel.is-workspace .profile-handle-input {
+  background: rgba(0, 0, 0, 0.28);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.profile-handle-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #7d6f64;
+  cursor: pointer;
+}
+
+.profile-handle-msg {
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.profile-handle-msg.is-ok {
+  color: #216e43;
+}
+
+.profile-handle-msg.is-err {
+  color: #b53425;
+}
+
+.profile-option-panel.is-workspace .profile-handle-msg.is-ok {
+  color: #7ce2a5;
+}
+
+.profile-option-panel.is-workspace .profile-handle-msg.is-err {
+  color: #ff9c8f;
+}

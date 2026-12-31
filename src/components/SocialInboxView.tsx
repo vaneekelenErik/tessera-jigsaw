@@ -189,7 +189,7 @@ export function SocialInboxView({
       const updated = await claimUserHandle(user, handleDraft);
       onProfileUpdated(updated);
       setHandleDraft(updated.handle);
-      setHandleMsg(`Claimed @${updated.handle}!`);
+      setHandleMsg(`Claimed @${updated.handle}`);
     } catch (err) {
       setHandleMsg(err instanceof Error ? err.message : 'Could not save handle.');
     } finally {

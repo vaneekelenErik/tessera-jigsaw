@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
+  AtSign,
   Camera,
   Check,
   Copy,
@@ -19,7 +21,7 @@ import {
 import { computeAspectGrid } from '../engine/grid';
 import { ingestImageBlob, validateImageFile } from '../engine/imageIngestion';
 import { createMysterySnap } from '../storage/snaps';
-import { getFriendPeerInfo } from '../storage/friends';
+import { claimUserHandle, getFriendPeerInfo, isValidHandle } from '../storage/friends';
 import type {
   FriendshipRecord,
   MysterySnapDoc,
@@ -31,6 +33,7 @@ import type {
 
 interface SendSnapModalProps {
   isOpen: boolean;
+  user?: User | null;
   senderProfile: PublicUserProfile | null;
   imageBlob: Blob | null;
   imageWidth: number;
@@ -40,6 +43,7 @@ interface SendSnapModalProps {
   initialRecipientUid?: string | null;
   replyTarget?: SnapReplyTarget | null;
   isReplyFlow?: boolean;
+  onProfileUpdated?: (next: PublicUserProfile) => void;
   onClose: () => void;
   onOpenFriendsTab: () => void;
   onSnapCreated?: (snap: MysterySnapDoc) => void;
@@ -55,6 +59,7 @@ const SNAP_PIECE_PRESETS = [
 
 export function SendSnapModal({
   isOpen,
+  user,
   senderProfile,
   imageBlob,
   imageWidth,
@@ -64,6 +69,7 @@ export function SendSnapModal({
   initialRecipientUid,
   replyTarget,
   isReplyFlow = false,
+  onProfileUpdated,
   onClose,
   onOpenFriendsTab,
   onSnapCreated,
@@ -100,6 +106,12 @@ export function SendSnapModal({
   const [showPasscode, setShowPasscode] = useState(false);
   const [expiry, setExpiry] = useState<SnapExpiryOption>('7d');
 
+  // One-time @handle setup step on first Snap send when the user hasn't claimed a handle yet
+  const [handleDraft, setHandleDraft] = useState('');
+  const [handleClaimBusy, setHandleClaimBusy] = useState(false);
+  const [handleClaimError, setHandleClaimError] = useState<string | null>(null);
+  const [handleStepSkipped, setHandleStepSkipped] = useState(false);
+
   // Optional in-modal photo picker for direct Reply / Friend Snap flows (no need to bounce to Home Screen)
   const [localPhoto, setLocalPhoto] = useState<{
     blob: Blob;
@@ -119,6 +131,14 @@ export function SendSnapModal({
     usedPasscode: string;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Reset one-time skip flag when modal opens freshly
+  useEffect(() => {
+    if (isOpen) {
+      setHandleStepSkipped(false);
+      setHandleClaimError(null);
+    }
+  }, [isOpen]);
 
   // Sync recipient & default privacy whenever target friend / modal open state changes
   useEffect(() => {
@@ -274,6 +294,30 @@ export function SendSnapModal({
     }
   };
 
+  const needsOneTimeHandle = Boolean(
+    user && senderProfile && !senderProfile.handle && !handleStepSkipped
+  );
+
+  const handleClaimAndContinue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || handleClaimBusy) return;
+    setHandleClaimError(null);
+    if (!isValidHandle(handleDraft)) {
+      setHandleClaimError('Use 3–24 characters (letters, numbers, _ or -).');
+      return;
+    }
+    setHandleClaimBusy(true);
+    try {
+      const updated = await claimUserHandle(user, handleDraft);
+      onProfileUpdated?.(updated);
+      setHandleDraft(updated.handle);
+    } catch (err) {
+      setHandleClaimError(err instanceof Error ? err.message : 'Could not save handle.');
+    } finally {
+      setHandleClaimBusy(false);
+    }
+  };
+
   return (
     <div
       className="modal-backdrop"
@@ -281,7 +325,7 @@ export function SendSnapModal({
       aria-modal="true"
       aria-label="Send Mystery Snap"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !sending) onClose();
+        if (e.target === e.currentTarget && !sending && !handleClaimBusy) onClose();
       }}
     >
       <div className="send-snap-modal">
@@ -310,28 +354,38 @@ export function SendSnapModal({
         <div className="send-snap-header">
           <div className="send-snap-title-wrap">
             <span className="send-snap-badge">
-              <Sparkles size={13} />{' '}
-              {replyTarget
-                ? isReplyFlow
-                  ? `Replying to ${replyTarget.name}`
-                  : `Snap to ${replyTarget.name}`
-                : 'Mystery Snap'}
+              {needsOneTimeHandle ? (
+                <>
+                  <AtSign size={13} /> One-Time Setup
+                </>
+              ) : (
+                <>
+                  <Sparkles size={13} />{' '}
+                  {replyTarget
+                    ? isReplyFlow
+                      ? `Replying to ${replyTarget.name}`
+                      : `Snap to ${replyTarget.name}`
+                    : 'Mystery Snap'}
+                </>
+              )}
             </span>
             <h2>
               {createdResult
                 ? 'Snap Ready to Solve!'
-                : replyTarget && isReplyFlow
-                  ? `Send One Back to ${replyTarget.name}`
-                  : replyTarget
-                    ? `Send a Snap to ${replyTarget.name}`
-                    : 'Send as Mystery Puzzle'}
+                : needsOneTimeHandle
+                  ? 'Pick your @handle'
+                  : replyTarget && isReplyFlow
+                    ? `Send One Back to ${replyTarget.name}`
+                    : replyTarget
+                      ? `Send a Snap to ${replyTarget.name}`
+                      : 'Send as Mystery Puzzle'}
             </h2>
           </div>
           <button
             type="button"
             className="modal-close-btn"
             onClick={onClose}
-            disabled={sending}
+            disabled={sending || handleClaimBusy}
             aria-label="Close"
           >
             <X size={18} />
@@ -404,6 +458,66 @@ export function SendSnapModal({
               </button>
             </div>
           </div>
+        ) : needsOneTimeHandle ? (
+          <form
+            id="form-snap-onetime-handle"
+            className="send-snap-body"
+            onSubmit={(e) => void handleClaimAndContinue(e)}
+          >
+            <div className="snap-handle-onboard-box">
+              <p className="snap-handle-onboard-copy">
+                Choose a unique handle before sending your first Mystery Snap. Friends will see your{' '}
+                <strong>@handle</strong> instead of your email, and you can change it anytime under{' '}
+                <strong>Profile</strong>.
+              </p>
+
+              <div className="snap-input-wrap">
+                <AtSign size={15} className="snap-input-icon" />
+                <input
+                  type="text"
+                  id="input-snap-claim-handle"
+                  className="snap-text-input has-icon"
+                  placeholder="e.g. puzzle_pal"
+                  value={handleDraft}
+                  onChange={(e) => setHandleDraft(e.target.value)}
+                  maxLength={24}
+                  autoFocus
+                  autoComplete="off"
+                />
+              </div>
+
+              <span className="snap-handle-hint">
+                3–24 characters · letters, numbers, underscores or hyphens
+              </span>
+
+              {handleClaimError && (
+                <div className="studio-alert is-error" role="alert">
+                  <span>{handleClaimError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="send-snap-footer">
+              <button
+                type="button"
+                id="btn-skip-onetime-handle"
+                className="btn-secondary-soft"
+                disabled={handleClaimBusy}
+                onClick={() => setHandleStepSkipped(true)}
+              >
+                Skip for now
+              </button>
+              <button
+                type="submit"
+                id="btn-claim-onetime-handle"
+                className="btn-primary-warm"
+                disabled={handleClaimBusy || !handleDraft.trim()}
+              >
+                <Check size={15} />
+                <span>{handleClaimBusy ? 'Claiming…' : 'Claim & Continue'}</span>
+              </button>
+            </div>
+          </form>
         ) : (
           <div className="send-snap-body">
             {/* Photo Step: Either pick/take a photo right here (Reply/Direct Snap) or show preview */}

@@ -29,7 +29,7 @@ import type {
   Tray,
   TrayDockMode,
 } from '../types/puzzle';
-import type { ActiveMysterySnapContext } from '../types/social';
+import type { ActiveMysterySnapContext, PublicUserProfile } from '../types/social';
 import { computeProgressStats } from '../engine/unionFind';
 import { runAdaptiveColorSort } from '../engine/oklab';
 import { audioEngine } from '../engine/audio';
@@ -53,6 +53,8 @@ interface PuzzleWorkspaceProps {
   baked: BakedPuzzleAtlasResult;
   initialState: PuzzleState;
   user: User | null;
+  profile?: PublicUserProfile | null;
+  onProfileUpdated?: (next: PublicUserProfile) => void;
   authBusy: boolean;
   savedCount: number;
   isSavedToCloud: boolean;
@@ -75,6 +77,8 @@ export function PuzzleWorkspace({
   baked,
   initialState,
   user,
+  profile,
+  onProfileUpdated,
   authBusy,
   savedCount,
   isSavedToCloud,
@@ -816,6 +820,8 @@ export function PuzzleWorkspace({
           trailingBarAction={
             <ProfileMenu
               user={user}
+              profile={profile}
+              onProfileUpdated={onProfileUpdated}
               authBusy={authBusy}
               savedCount={savedCount}
               variant="workspace"
@@ -842,6 +848,8 @@ export function PuzzleWorkspace({
         <div className="workspace-floating-profile">
           <ProfileMenu
             user={user}
+            profile={profile}
+            onProfileUpdated={onProfileUpdated}
             authBusy={authBusy}
             savedCount={savedCount}
             variant="workspace"

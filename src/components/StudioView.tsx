@@ -443,6 +443,8 @@ export function StudioView({
           {authReady && (
             <ProfileMenu
               user={user}
+              profile={profile}
+              onProfileUpdated={onProfileUpdated}
               authBusy={authBusy}
               savedCount={library.length}
               variant="studio"
@@ -1076,6 +1078,7 @@ export function StudioView({
       {/* Send Mystery Snap Modal (supports Studio photo OR direct Reply / Friend Snap flow) */}
       <SendSnapModal
         isOpen={sendSnapOpen}
+        user={user}
         senderProfile={profile}
         imageBlob={sendSnapBlob}
         imageWidth={sendSnapDims.width}
@@ -1084,6 +1087,7 @@ export function StudioView({
         friendships={friendships}
         replyTarget={directFriendTarget}
         isReplyFlow={isReplyModalFlow}
+        onProfileUpdated={onProfileUpdated}
         onClose={() => {
           setSendSnapOpen(false);
           setDirectFriendTarget(null);

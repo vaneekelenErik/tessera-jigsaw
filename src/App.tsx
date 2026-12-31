@@ -1031,6 +1031,8 @@ export function App() {
           baked={session.baked}
           initialState={session.initialState}
           user={user}
+          profile={profile}
+          onProfileUpdated={setProfile}
           authBusy={authBusy}
           savedCount={library.length}
           isSavedToCloud={session.isSavedToCloud}
