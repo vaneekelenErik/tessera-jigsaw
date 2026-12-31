@@ -174,11 +174,11 @@ export async function ingestImageBlob(
   }
 
   try {
-    // 3. Apply optional crop in source coordinates
-    const sx = crop ? Math.round(crop.x * srcW) : 0;
-    const sy = crop ? Math.round(crop.y * srcH) : 0;
-    const sw = crop ? Math.max(64, Math.round(crop.w * srcW)) : srcW;
-    const sh = crop ? Math.max(64, Math.round(crop.h * srcH)) : srcH;
+    // 3. Apply optional crop in source coordinates (clamped cleanly within source bounds)
+    const sw = crop ? Math.min(srcW, Math.max(64, Math.round(crop.w * srcW))) : srcW;
+    const sh = crop ? Math.min(srcH, Math.max(64, Math.round(crop.h * srcH))) : srcH;
+    const sx = crop ? Math.min(Math.max(0, srcW - sw), Math.max(0, Math.round(crop.x * srcW))) : 0;
+    const sy = crop ? Math.min(Math.max(0, srcH - sh), Math.max(0, Math.round(crop.y * srcH))) : 0;
 
     // 4. Cap longest edge to 4096px
     const maxDim = Math.max(sw, sh);

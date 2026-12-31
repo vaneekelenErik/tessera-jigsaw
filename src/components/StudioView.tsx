@@ -58,6 +58,13 @@ import { getFriendPeerInfo } from '../storage/friends';
 import { formatDuration } from './CompletionModal';
 import type { AuthAlertState, AuthScreenMode } from './AuthScreen';
 import { FriendsView } from './FriendsView';
+import {
+  FULL_CROP_RECT,
+  isFullCropRect,
+  PhotoCropStage,
+  PhotoCropToolbar,
+  type CropPreset,
+} from './InteractivePhotoCropper';
 import { ProfileMenu } from './ProfileMenu';
 import { SendSnapModal } from './SendSnapModal';
 import { SocialInboxView } from './SocialInboxView';
@@ -82,26 +89,6 @@ const SAMPLE_I18N_KEYS: Record<string, { title: TranslationKey; subtitle: Transl
     subtitle: 'sample.harbor-sunset.subtitle',
   },
 };
-
-type CropPreset = 'original' | '4:3' | '3:2' | '1:1' | '16:9';
-
-function computeCropForAspect(srcW: number, srcH: number, preset: CropPreset): CropRect | undefined {
-  if (preset === 'original') return undefined;
-  const targetRatio =
-    preset === '4:3' ? 4 / 3 : preset === '3:2' ? 3 / 2 : preset === '1:1' ? 1 : 16 / 9;
-  const srcRatio = srcW / Math.max(1, srcH);
-
-  if (Math.abs(srcRatio - targetRatio) < 0.02) return undefined;
-  if (srcRatio > targetRatio) {
-    // Wider than target: crop left/right symmetrically
-    const w = targetRatio / srcRatio;
-    return { x: (1 - w) / 2, y: 0, w, h: 1 };
-  } else {
-    // Taller than target: crop top/bottom symmetrically
-    const h = srcRatio / targetRatio;
-    return { x: 0, y: (1 - h) / 2, w: 1, h };
-  }
-}
 
 export interface NewPuzzleLaunchConfig {
   imageBlob: Blob;
@@ -204,9 +191,10 @@ export function StudioView({
   const [ingested, setIngested] = useState<IngestedImage | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
 
-  // Optional crop preview for extreme aspect ratios or custom framing
+  // Optional interactive crop framing (freeform + locked presets, pan & zoom)
   const [showCropTools, setShowCropTools] = useState(false);
   const [cropPreset, setCropPreset] = useState<CropPreset>('original');
+  const [cropRect, setCropRect] = useState<CropRect>(FULL_CROP_RECT);
   const [croppedSnapPhoto, setCroppedSnapPhoto] = useState<{
     blob: Blob;
     width: number;
@@ -271,6 +259,7 @@ export function StudioView({
       setIngested(processed);
       setTitleDraft(processed.title);
       setCropPreset('original');
+      setCropRect(FULL_CROP_RECT);
       setShowCropTools(processed.isExtremeAspect);
       if (recommendedPieces) setTargetPieces(recommendedPieces);
     } catch (err) {
@@ -322,11 +311,11 @@ export function StudioView({
     handleFileSelected(file);
   };
 
-  // Compute effective dimensions when a crop preset is active
+  // Compute effective crop rect (undefined when untouched full image for zero-recompression pass-through)
   const activeCropRect = useMemo(() => {
-    if (!ingested) return undefined;
-    return computeCropForAspect(ingested.width, ingested.height, cropPreset);
-  }, [ingested, cropPreset]);
+    if (!ingested || isFullCropRect(cropRect)) return undefined;
+    return cropRect;
+  }, [ingested, cropRect]);
 
   const effectiveDims = useMemo(() => {
     if (!ingested) return { width: 1600, height: 1200 };
@@ -410,29 +399,32 @@ export function StudioView({
     });
   };
 
-  // Prepare cropped photo automatically when Send a Snap mode is active with a crop preset
+  // Prepare cropped photo (debounced 280ms so interactive crop dragging stays 60fps)
   useEffect(() => {
     if (createMode !== 'snap' || !activeCropRect || !sourceBlob || !ingested) {
       setCroppedSnapPhoto(null);
       return;
     }
     let cancelled = false;
-    void ingestImageBlob(sourceBlob, ingested.title, activeCropRect)
-      .then((cropped) => {
-        URL.revokeObjectURL(cropped.previewUrl);
-        if (!cancelled) {
-          setCroppedSnapPhoto({
-            blob: cropped.blob,
-            width: cropped.width,
-            height: cropped.height,
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setCroppedSnapPhoto(null);
-      });
+    const timer = window.setTimeout(() => {
+      void ingestImageBlob(sourceBlob, ingested.title, activeCropRect)
+        .then((cropped) => {
+          URL.revokeObjectURL(cropped.previewUrl);
+          if (!cancelled) {
+            setCroppedSnapPhoto({
+              blob: cropped.blob,
+              width: cropped.width,
+              height: cropped.height,
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setCroppedSnapPhoto(null);
+        });
+    }, 280);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [createMode, activeCropRect, sourceBlob, ingested]);
 
@@ -770,27 +762,19 @@ export function StudioView({
                   </div>
                 ) : (
                   <div className="photo-preview-card">
-                    <div className="photo-preview-stage">
-                      <div className="photo-crop-frame">
-                        <img
-                          src={ingested.previewUrl}
-                          alt={titleDraft || ingested.title}
-                          className="photo-preview-img"
-                        />
-                        {/* Visual Crop Mask Overlay when cropping */}
-                        {activeCropRect && (
-                          <div
-                            className="crop-preview-box"
-                            style={{
-                              left: `${activeCropRect.x * 100}%`,
-                              top: `${activeCropRect.y * 100}%`,
-                              width: `${activeCropRect.w * 100}%`,
-                              height: `${activeCropRect.h * 100}%`,
-                            }}
-                          />
-                        )}
-                      </div>
-                    </div>
+                    <PhotoCropStage
+                      imageUrl={ingested.previewUrl}
+                      imageAlt={titleDraft || ingested.title}
+                      sourceWidth={ingested.width}
+                      sourceHeight={ingested.height}
+                      cropPreset={cropPreset}
+                      cropRect={cropRect}
+                      isEditing={showCropTools}
+                      onCropChange={(nextRect, nextPreset) => {
+                        setCropRect(nextRect);
+                        if (nextPreset) setCropPreset(nextPreset);
+                      }}
+                    />
 
                     <div
                       className={`photo-preview-bar${createMode === 'snap' ? ' is-snap-mode' : ''}`}
@@ -815,12 +799,13 @@ export function StudioView({
                       <div className="photo-preview-actions">
                         <button
                           type="button"
-                          className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}`}
+                          id="btn-toggle-crop"
+                          className={`btn-ghost-sm${showCropTools ? ' is-active' : ''}${activeCropRect ? ' has-crop' : ''}`}
                           onClick={() => setShowCropTools((v) => !v)}
                           title={t('studio.cropTitle')}
                         >
                           <Crop size={14} />
-                          <span>{t('studio.crop')}</span>
+                          <span>{showCropTools ? t('common.done') : t('studio.crop')}</span>
                         </button>
                         <button
                           type="button"
@@ -834,28 +819,21 @@ export function StudioView({
                     </div>
 
                     {showCropTools && (
-                      <div className="crop-toolbar">
-                        <div className="crop-toolbar-label">
-                          <Crop size={14} />
-                          <span>
-                            {ingested.isExtremeAspect
-                              ? t('studio.cropExtremeHint')
-                              : t('studio.cropLabel')}
-                          </span>
-                        </div>
-                        <div className="crop-preset-row">
-                          {(['original', '4:3', '3:2', '1:1', '16:9'] as CropPreset[]).map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              className={`preset-chip${cropPreset === preset ? ' is-active' : ''}`}
-                              onClick={() => setCropPreset(preset)}
-                            >
-                              {preset === 'original' ? t('studio.cropOriginal') : preset}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                      <PhotoCropToolbar
+                        sourceWidth={ingested.width}
+                        sourceHeight={ingested.height}
+                        isExtremeAspect={ingested.isExtremeAspect}
+                        cropPreset={cropPreset}
+                        cropRect={cropRect}
+                        onPresetChange={(nextPreset, nextRect) => {
+                          setCropPreset(nextPreset);
+                          setCropRect(nextRect);
+                        }}
+                        onCropChange={(nextRect, nextPreset) => {
+                          setCropRect(nextRect);
+                          if (nextPreset) setCropPreset(nextPreset);
+                        }}
+                      />
                     )}
                   </div>
                 )}

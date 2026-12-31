@@ -7948,3 +7948,332 @@ button,
     max-width: 100%;
   }
 }
+
+/* ============================================================================
+   Interactive Photo Cropper (Drag-to-shift, Corner/Edge Resize, Zoom Slider)
+   ============================================================================ */
+.photo-crop-frame.is-crop-editing {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.crop-preview-box.is-interactive {
+  pointer-events: auto;
+  cursor: grab;
+  transition: none;
+  touch-action: none;
+  box-shadow: 0 0 0 9999px rgba(10, 14, 20, 0.62);
+}
+
+.crop-preview-box.is-interactive.is-dragging {
+  cursor: grabbing;
+}
+
+/* Rule-of-thirds photography grid */
+.crop-thirds-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crop-grid-line {
+  position: absolute;
+  background: rgba(255, 248, 235, 0.34);
+}
+
+.crop-grid-line.is-v1 {
+  top: 0;
+  bottom: 0;
+  left: 33.333%;
+  width: 1px;
+}
+
+.crop-grid-line.is-v2 {
+  top: 0;
+  bottom: 0;
+  left: 66.666%;
+  width: 1px;
+}
+
+.crop-grid-line.is-h1 {
+  left: 0;
+  right: 0;
+  top: 33.333%;
+  height: 1px;
+}
+
+.crop-grid-line.is-h2 {
+  left: 0;
+  right: 0;
+  top: 66.666%;
+  height: 1px;
+}
+
+/* Generous 36px touch hit targets with crisp visual L-brackets & edge pills */
+.crop-handle {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  z-index: 4;
+  touch-action: none;
+}
+
+.crop-handle:focus-visible {
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 2px;
+}
+
+.crop-handle.is-corner {
+  width: 34px;
+  height: 34px;
+}
+
+.crop-handle.is-corner::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: #ffffff;
+  border-style: solid;
+  border-width: 0;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+
+.crop-handle.is-nw {
+  top: -8px;
+  left: -8px;
+  cursor: nwse-resize;
+}
+
+.crop-handle.is-nw::after {
+  top: 8px;
+  left: 8px;
+  border-top-width: 3.5px;
+  border-left-width: 3.5px;
+  border-top-left-radius: 3px;
+}
+
+.crop-handle.is-ne {
+  top: -8px;
+  right: -8px;
+  cursor: nesw-resize;
+}
+
+.crop-handle.is-ne::after {
+  top: 8px;
+  right: 8px;
+  border-top-width: 3.5px;
+  border-right-width: 3.5px;
+  border-top-right-radius: 3px;
+}
+
+.crop-handle.is-sw {
+  bottom: -8px;
+  left: -8px;
+  cursor: nesw-resize;
+}
+
+.crop-handle.is-sw::after {
+  bottom: 8px;
+  left: 8px;
+  border-bottom-width: 3.5px;
+  border-left-width: 3.5px;
+  border-bottom-left-radius: 3px;
+}
+
+.crop-handle.is-se {
+  bottom: -8px;
+  right: -8px;
+  cursor: nwse-resize;
+}
+
+.crop-handle.is-se::after {
+  bottom: 8px;
+  right: 8px;
+  border-bottom-width: 3.5px;
+  border-right-width: 3.5px;
+  border-bottom-right-radius: 3px;
+}
+
+.crop-handle.is-edge.is-n,
+.crop-handle.is-edge.is-s {
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 24px;
+  cursor: ns-resize;
+}
+
+.crop-handle.is-edge.is-n {
+  top: -8px;
+}
+
+.crop-handle.is-edge.is-s {
+  bottom: -8px;
+}
+
+.crop-handle.is-edge.is-n::after,
+.crop-handle.is-edge.is-s::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 24px;
+  height: 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.crop-handle.is-edge.is-n::after {
+  top: 10px;
+}
+
+.crop-handle.is-edge.is-s::after {
+  bottom: 10px;
+}
+
+.crop-handle.is-edge.is-w,
+.crop-handle.is-edge.is-e {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 44px;
+  cursor: ew-resize;
+}
+
+.crop-handle.is-edge.is-w {
+  left: -8px;
+}
+
+.crop-handle.is-edge.is-e {
+  right: -8px;
+}
+
+.crop-handle.is-edge.is-w::after,
+.crop-handle.is-edge.is-e::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.crop-handle.is-edge.is-w::after {
+  left: 10px;
+}
+
+.crop-handle.is-edge.is-e::after {
+  right: 10px;
+}
+
+/* Active crop dot indicator when toolbar is closed */
+.btn-ghost-sm.has-crop:not(.is-active) {
+  border-color: rgba(196, 98, 58, 0.45);
+  color: var(--accent-warm);
+  background: var(--accent-warm-soft);
+}
+
+/* Crop toolbar header, pixel dimensions, and zoom row */
+.crop-toolbar {
+  padding: var(--space-group-sm);
+  gap: var(--space-tight);
+}
+
+.crop-toolbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-tight);
+  flex-wrap: wrap;
+}
+
+.crop-dims-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-tight);
+  padding-top: 2px;
+}
+
+.crop-zoom-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--ink-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.crop-zoom-step-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+.crop-zoom-step-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.crop-zoom-slider {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+
+.crop-zoom-readout {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  min-width: 34px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.crop-reset-btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 10px;
+}
+
+.crop-reset-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  /* Give fingers generous space on mobile specifically while editing crop */
+  .photo-preview-stage.is-crop-editing {
+    min-height: 220px;
+    max-height: 320px;
+    padding: 14px;
+  }
+
+  .photo-preview-stage.is-crop-editing .photo-crop-frame,
+  .photo-preview-stage.is-crop-editing .photo-preview-img {
+    max-height: 292px;
+  }
+}
+
