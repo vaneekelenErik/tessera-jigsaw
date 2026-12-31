@@ -7,6 +7,7 @@ import geoip from 'geoip-country';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
+const publicDir = path.join(__dirname, 'public');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -212,11 +213,11 @@ function sendHtml(res, method, indexHtml, normalized, hasInviteParam, detected, 
     html = html
       .replace(
         /<title>[^<]*<\/title>/,
-        '<title>Tessera — Fotopuzzels &amp; Mystery Snaps</title>'
+        '<title>Tessera | Fotopuzzels &amp; Mystery Snaps</title>'
       )
       .replace(
         /<meta\s+name="description"\s+content="[^"]*"\s*\/>/,
-        '<meta name="description" content="Tessera — persoonlijke fotopuzzels met slimme kleursortering, eigen bakjes en geheime Mystery Snaps voor vrienden." />'
+        '<meta name="description" content="Tessera: persoonlijke fotopuzzels met slimme kleursortering, eigen bakjes en geheime Mystery Snaps voor vrienden." />'
       );
   }
 
@@ -234,13 +235,8 @@ function sendFile(res, filePath, cacheControl) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const method = req.method || 'GET';
-  if (method !== 'GET' && method !== 'HEAD') {
-    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Method Not Allowed');
-    return;
-  }
 
   let url;
   let reqPath = '/';
@@ -256,6 +252,12 @@ const server = http.createServer((req, res) => {
   }
 
   const normalized = path.posix.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+    return;
+  }
 
   // IP-based locale detection endpoint
   if (normalized === '/api/locale') {
@@ -293,11 +295,16 @@ const server = http.createServer((req, res) => {
   if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
     const isSw = candidate.endsWith(`${path.sep}sw.js`);
     const isHashedAsset = candidate.includes(`${path.sep}assets${path.sep}`);
+    const isBankAsset =
+      candidate.includes(`${path.sep}image-bank${path.sep}`) ||
+      candidate.includes(`${path.sep}daily-wasgij${path.sep}`);
     const cacheControl = isSw
       ? 'no-cache, no-store, must-revalidate'
       : isHashedAsset
         ? 'public, max-age=31536000, immutable'
-        : 'public, max-age=3600';
+        : isBankAsset
+          ? 'public, max-age=604800'
+          : 'public, max-age=3600';
 
     if (method === 'HEAD') {
       const ext = path.extname(candidate).toLowerCase();
@@ -315,6 +322,8 @@ const server = http.createServer((req, res) => {
   const isStaticAssetRequest =
     normalized.startsWith('/assets/') ||
     normalized.startsWith('/samples/') ||
+    normalized.startsWith('/image-bank/') ||
+    normalized.startsWith('/daily-wasgij/') ||
     /\.(?:js|mjs|css|map|json|webmanifest|svg|png|jpe?g|webp|avif|ico|woff2?|wasm)$/i.test(normalized);
 
   if (isStaticAssetRequest) {

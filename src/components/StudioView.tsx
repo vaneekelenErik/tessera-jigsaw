@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Camera,
   Check,
   ChevronDown,
@@ -29,14 +30,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useI18n, type TranslationKey } from '../i18n/I18nContext';
+import { useI18n } from '../i18n/I18nContext';
 import type {
+  AiPuzzleMeta,
   CropRect,
   EdgeDetectionMode,
+  ImageBankCategory,
   InitialPlacementMode,
   MatTheme,
   PuzzleLibraryEntry,
+  PuzzleMode,
+  PuzzleSource,
   SortingMode,
+  TemplatePuzzleMeta,
+  WasgijPuzzleMeta,
 } from '../types/puzzle';
 import type {
   FriendshipRecord,
@@ -48,16 +55,16 @@ import type {
 } from '../types/social';
 import { computeAspectGrid } from '../engine/grid';
 import {
-  CURATED_SAMPLES,
   ingestImageBlob,
   validateImageFile,
-  type CuratedSample,
   type IngestedImage,
 } from '../engine/imageIngestion';
+import type { DailyFeaturedWasgijItem, ImageBankItem } from '../data/imageBank';
 import { getFriendPeerInfo } from '../storage/friends';
 import { formatDuration } from './CompletionModal';
 import type { AuthAlertState, AuthScreenMode } from './AuthScreen';
 import { FriendsView } from './FriendsView';
+import { ImageBankSheet, ImageBankShelf } from './ImageBankSheet';
 import {
   FULL_CROP_RECT,
   isFullCropRect,
@@ -75,21 +82,6 @@ type PuzzlesFilter = 'in_progress' | 'completed' | 'snaps';
 
 const PIECE_PRESETS = [9, 12, 24, 50, 100, 200];
 
-const SAMPLE_I18N_KEYS: Record<string, { title: TranslationKey; subtitle: TranslationKey }> = {
-  'alpine-village': {
-    title: 'sample.alpine-village.title',
-    subtitle: 'sample.alpine-village.subtitle',
-  },
-  'botanical-conservatory': {
-    title: 'sample.botanical-conservatory.title',
-    subtitle: 'sample.botanical-conservatory.subtitle',
-  },
-  'harbor-sunset': {
-    title: 'sample.harbor-sunset.title',
-    subtitle: 'sample.harbor-sunset.subtitle',
-  },
-};
-
 export interface NewPuzzleLaunchConfig {
   imageBlob: Blob;
   thumbnailBlob: Blob;
@@ -105,6 +97,11 @@ export interface NewPuzzleLaunchConfig {
   edgeDetection: EdgeDetectionMode;
   initialPlacement: InitialPlacementMode;
   matTheme: MatTheme;
+  mode?: PuzzleMode;
+  source?: PuzzleSource;
+  templateMeta?: TemplatePuzzleMeta;
+  wasgijMeta?: WasgijPuzzleMeta;
+  aiMeta?: AiPuzzleMeta;
 }
 
 interface StudioViewProps {
@@ -170,13 +167,18 @@ export function StudioView({
   onDeletePuzzle,
   onDeleteSolvedSnap,
 }: StudioViewProps) {
-  const { t, localizeError } = useI18n();
+  const { locale, t, localizeError } = useI18n();
   const [createMode, setCreateMode] = useState<CreateMode>('solo');
   const [puzzlesFilter, setPuzzlesFilter] = useState<PuzzlesFilter>('in_progress');
   const [selectedFriendUid, setSelectedFriendUid] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [ingestingLabel, setIngestingLabel] = useState<string | null>(null);
+
+  // Image Bank drawer / modal state
+  const [imageBankOpen, setImageBankOpen] = useState(false);
+  const [bankInitialCategory, setBankInitialCategory] = useState<ImageBankCategory | 'all'>('all');
+  const [selectedBankItem, setSelectedBankItem] = useState<ImageBankItem | null>(null);
 
   // Clear friend drill-down when leaving Friends tab
   useEffect(() => {
@@ -276,30 +278,85 @@ export function StudioView({
       setUploadError(localizeError(err, 'studio.readImageError'));
       return;
     }
+    setSelectedBankItem(null);
     void loadImageSource(file, file.name, undefined, undefined);
   };
 
-  const getSampleTitle = (sample: CuratedSample) => {
-    const keys = SAMPLE_I18N_KEYS[sample.id];
-    return keys ? t(keys.title) : sample.title;
+  const handleOpenImageBank = (category: ImageBankCategory | 'all' = 'all') => {
+    setBankInitialCategory(category);
+    setImageBankOpen(true);
   };
 
-  const getSampleSubtitle = (sample: CuratedSample) => {
-    const keys = SAMPLE_I18N_KEYS[sample.id];
-    return keys ? t(keys.subtitle) : sample.subtitle;
-  };
-
-  const handleSelectSample = async (sample: CuratedSample) => {
+  const handleSelectBankTemplate = async (item: ImageBankItem) => {
+    setImageBankOpen(false);
     setUploadError(null);
-    const localizedTitle = getSampleTitle(sample);
+    const localizedTitle = item.title[locale];
     setIngestingLabel(t('studio.loadingSample', { title: localizedTitle }));
     try {
-      const resp = await fetch(sample.url);
+      const resp = await fetch(item.imageUrl);
       if (!resp.ok) throw new Error(t('studio.loadSampleError'));
       const blob = await resp.blob();
-      await loadImageSource(blob, localizedTitle, sample.recommendedPieces, sample.url);
+      setSelectedBankItem(item);
+      await loadImageSource(blob, localizedTitle, item.recommendedPieces, item.imageUrl);
     } catch (err) {
       setUploadError(localizeError(err, 'studio.loadSampleError'));
+      setIngestingLabel(null);
+    }
+  };
+
+  const handlePlayDailyFeatured = async (daily: DailyFeaturedWasgijItem) => {
+    if (isBusy) return;
+    setImageBankOpen(false);
+    setUploadError(null);
+    const localizedTitle = daily.title[locale];
+    setIngestingLabel(t('studio.loadingSample', { title: localizedTitle }));
+    try {
+      const [clueResp, solResp] = await Promise.all([
+        fetch(daily.clueUrl),
+        fetch(daily.solutionUrl),
+      ]);
+      if (!clueResp.ok || !solResp.ok) {
+        throw new Error(t('studio.loadSampleError'));
+      }
+      const [clueBlob, solBlob] = await Promise.all([clueResp.blob(), solResp.blob()]);
+      const processed = await ingestImageBlob(solBlob, localizedTitle);
+      // Zero-spoiler hygiene: never keep a preview URL of the hidden Wasgij solution
+      URL.revokeObjectURL(processed.previewUrl);
+
+      const grid = computeAspectGrid(processed.width, processed.height, daily.recommendedPieces);
+      onStartNewPuzzle({
+        imageBlob: processed.blob,
+        thumbnailBlob: clueBlob,
+        title: localizedTitle,
+        width: processed.width,
+        height: processed.height,
+        targetPieceCount: daily.recommendedPieces,
+        rows: grid.rows,
+        cols: grid.cols,
+        rotationEnabled,
+        sortingMode,
+        edgeDetection,
+        initialPlacement: sortingMode === 'manual' ? initialPlacement : 'tray',
+        matTheme,
+        mode: 'wasgij',
+        source: 'daily_featured',
+        wasgijMeta: {
+          twistType: daily.twistType,
+          clueImageBlob: clueBlob,
+          boxTagline: daily.boxTagline[locale],
+          hintsLeaflet: daily.hintsLeaflet[locale],
+          unlockedHintCount: 0,
+          solutionRevealed: false,
+        },
+        aiMeta: {
+          modelUsed: 'nano-banana-3',
+          resolution: '2K',
+          synthIdPresent: true,
+        },
+      });
+    } catch (err) {
+      setUploadError(localizeError(err, 'studio.loadSampleError'));
+    } finally {
       setIngestingLabel(null);
     }
   };
@@ -396,6 +453,16 @@ export function StudioView({
       edgeDetection,
       initialPlacement: sortingMode === 'manual' ? initialPlacement : 'tray',
       matTheme,
+      mode: 'classic',
+      source: selectedBankItem ? 'image_bank' : 'local_upload',
+      templateMeta: selectedBankItem
+        ? {
+            templateId: selectedBankItem.id,
+            title: selectedBankItem.title[locale],
+            category: selectedBankItem.category,
+            complexityTier: selectedBankItem.complexityTier,
+          }
+        : undefined,
     });
   };
 
@@ -639,9 +706,11 @@ export function StudioView({
       {/* Main Content */}
       <main className="studio-main">
         {activeTab === 'create' ? (
-          <div className="studio-create-stack">
+          <div
+            className={`studio-create-stack${createMode === 'solo' && !ingested ? ' is-mobile-bank-first' : ''}`}
+          >
             <div className="studio-create-workspace">
-              {/* Top Mode Switch: Solo Puzzle | Send a Snap */}
+              {/* Top 2-Segment Switch: Solo Puzzle | Send a Snap */}
               <div className="create-mode-switch-wrap">
                 <div
                   id="create-mode-switch"
@@ -745,20 +814,18 @@ export function StudioView({
                         <span>{t('studio.takePhoto')}</span>
                       </button>
                     </div>
-                    {createMode === 'solo' && (
-                      <button
-                        type="button"
-                        className="upload-sample-link"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          document
-                            .getElementById('sample-gallery-section')
-                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }}
-                      >
-                        {t('studio.trySampleLink')}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      id="btn-dropzone-browse-bank"
+                      className="upload-bank-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenImageBank('all');
+                      }}
+                    >
+                      <BookOpen size={15} />
+                      <span>{t('bank.dropzoneBrowseBtn')}</span>
+                    </button>
                   </div>
                 ) : (
                   <div className="photo-preview-card">
@@ -797,6 +864,16 @@ export function StudioView({
                         </span>
                       )}
                       <div className="photo-preview-actions">
+                        <button
+                          type="button"
+                          id="btn-preview-open-bank"
+                          className="btn-ghost-sm"
+                          onClick={() => handleOpenImageBank('all')}
+                          title={t('bank.sheetTitle')}
+                        >
+                          <BookOpen size={14} />
+                          <span>{t('bank.libraryBtn')}</span>
+                        </button>
                         <button
                           type="button"
                           id="btn-toggle-crop"
@@ -1142,41 +1219,18 @@ export function StudioView({
               </div>
             </div>
 
-            {/* Curated Sample Gallery (Solo Puzzle mode only) */}
+            {/* Free Puzzle Library Shelf + Daily Featured Wasgij (Solo mode) */}
             {createMode === 'solo' && (
-              <section
-                id="sample-gallery-section"
-                className="sample-gallery-block"
-                aria-label={t('studio.sampleGalleryAria')}
-              >
-                <div className="section-label-row">
-                  <span className="section-eyebrow">{t('studio.sampleGalleryHeading')}</span>
-                </div>
-                <div className="sample-grid">
-                  {CURATED_SAMPLES.map((sample) => {
-                    const sampleTitle = getSampleTitle(sample);
-                    const sampleSub = getSampleSubtitle(sample);
-                    return (
-                      <button
-                        key={sample.id}
-                        type="button"
-                        id={`btn-sample-${sample.id}`}
-                        className={`sample-card${selectedSampleUrl === sample.url ? ' is-selected' : ''}`}
-                        onClick={() => {
-                          void handleSelectSample(sample);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                      >
-                        <img src={sample.url} alt={sampleTitle} className="sample-thumb" />
-                        <div className="sample-meta">
-                          <span className="sample-title">{sampleTitle}</span>
-                          <span className="sample-sub">{sampleSub}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              <ImageBankShelf
+                selectedItemId={selectedBankItem?.id ?? null}
+                onSelectTemplate={(item) => {
+                  void handleSelectBankTemplate(item);
+                }}
+                onPlayDailyFeatured={(daily) => {
+                  void handlePlayDailyFeatured(daily);
+                }}
+                onOpenSheet={(cat) => handleOpenImageBank(cat)}
+              />
             )}
           </div>
         ) : activeTab === 'inbox' ? (
@@ -1584,6 +1638,20 @@ export function StudioView({
           onClearReplyTarget?.();
           onTabChange('inbox');
         }}
+      />
+
+      {/* Reusable 32-Puzzle Image Bank Bottom Sheet / Modal */}
+      <ImageBankSheet
+        isOpen={imageBankOpen}
+        initialCategory={bankInitialCategory}
+        selectedItemId={selectedBankItem?.id ?? null}
+        onSelectTemplate={(item) => {
+          void handleSelectBankTemplate(item);
+        }}
+        onPlayDailyFeatured={(daily) => {
+          void handlePlayDailyFeatured(daily);
+        }}
+        onClose={() => setImageBankOpen(false)}
       />
 
       {/* Non-blocking Web Worker Slicing / Loading Overlay */}

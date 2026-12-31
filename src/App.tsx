@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Sparkles, X } from 'lucide-react';
 import type {
+  ActiveWasgijContext,
+  AiPuzzleMeta,
   BakedPuzzleAtlasResult,
   PuzzleLibraryEntry,
   PuzzleSettings,
   PuzzleState,
+  WasgijPuzzleMeta,
 } from './types/puzzle';
 import type {
   ActiveMysterySnapContext,
@@ -31,6 +34,12 @@ import {
   saveCloudPuzzleStateImmediate,
   subscribeUserPuzzles,
 } from './storage/cloudPuzzles';
+import {
+  getPuzzleAsset,
+  savePuzzleAsset,
+  savePuzzleStateImmediate,
+  updateWasgijMetaProgress,
+} from './storage/db';
 import {
   acceptFriendInviteByToken,
   ensurePublicUserProfile,
@@ -90,6 +99,9 @@ interface ActiveSession {
   unsavedMeta?: UnsavedPuzzleMeta;
   mysteryContext?: ActiveMysterySnapContext;
   mysteryBlob?: Blob;
+  wasgijContext?: ActiveWasgijContext;
+  wasgijMeta?: WasgijPuzzleMeta;
+  aiMeta?: AiPuzzleMeta;
 }
 
 function parseTabFromPathname(pathname: string): StudioTab {
@@ -261,6 +273,9 @@ export function App() {
   const disposeSessionResources = useCallback((oldSession: ActiveSession | null) => {
     if (!oldSession) return;
     URL.revokeObjectURL(oldSession.imageUrl);
+    if (oldSession.wasgijContext?.clueImageUrl) {
+      URL.revokeObjectURL(oldSession.wasgijContext.clueImageUrl);
+    }
     for (const bmp of [...oldSession.baked.atlases, ...oldSession.baked.maskAtlases]) {
       try {
         bmp.close();
@@ -768,8 +783,33 @@ export function App() {
       });
 
       const initialState = createInitialPuzzleState({ id, settings, baked });
+
+      // Write-once IndexedDB persistence (guarantees offline/guest Wasgij & AI Studio preservation)
+      try {
+        await savePuzzleAsset({
+          id,
+          title: config.title,
+          imageBlob: config.imageBlob,
+          thumbnailBlob: config.thumbnailBlob,
+          imageWidth: config.width,
+          imageHeight: config.height,
+          createdAt: Date.now(),
+          mode: config.mode ?? 'classic',
+          source: config.source ?? 'local_upload',
+          templateMeta: config.templateMeta,
+          wasgijMeta: config.wasgijMeta,
+          aiMeta: config.aiMeta,
+        });
+        await savePuzzleStateImmediate(initialState);
+      } catch {
+        // Non-fatal if IndexedDB is restricted in private browsing
+      }
+
       const activeUser = auth.currentUser;
       let savedToCloud = false;
+      const cloudSafeSampleUrl = config.sampleUrl?.startsWith('/samples/')
+        ? config.sampleUrl
+        : undefined;
 
       if (activeUser) {
         setProgressInfo({ percent: 94, message: t('app.savingLibrary') });
@@ -778,8 +818,11 @@ export function App() {
           id,
           title: config.title,
           imageBlob: config.imageBlob,
-          thumbnailBlob: config.thumbnailBlob,
-          sampleUrl: config.sampleUrl,
+          thumbnailBlob:
+            config.mode === 'wasgij' && config.wasgijMeta?.clueImageBlob
+              ? config.wasgijMeta.clueImageBlob
+              : config.thumbnailBlob,
+          sampleUrl: cloudSafeSampleUrl,
           width: config.width,
           height: config.height,
           initialState,
@@ -806,6 +849,18 @@ export function App() {
       }
 
       const imageUrl = URL.createObjectURL(config.imageBlob);
+      const wasgijContext: ActiveWasgijContext | undefined =
+        config.mode === 'wasgij' && config.wasgijMeta
+          ? {
+              twistType: config.wasgijMeta.twistType,
+              clueImageUrl: URL.createObjectURL(config.wasgijMeta.clueImageBlob),
+              boxTagline: config.wasgijMeta.boxTagline,
+              hintsLeaflet: config.wasgijMeta.hintsLeaflet,
+              unlockedHintCount: config.wasgijMeta.unlockedHintCount,
+              solutionRevealed: config.wasgijMeta.solutionRevealed,
+            }
+          : undefined;
+
       latestStateRef.current = initialState;
 
       setSession((prev) => {
@@ -822,10 +877,13 @@ export function App() {
             : {
                 imageBlob: config.imageBlob,
                 thumbnailBlob: config.thumbnailBlob,
-                sampleUrl: config.sampleUrl,
+                sampleUrl: cloudSafeSampleUrl,
                 width: config.width,
                 height: config.height,
               },
+          wasgijContext,
+          wasgijMeta: config.wasgijMeta,
+          aiMeta: config.aiMeta,
         };
       });
     } catch (err) {
@@ -1147,6 +1205,19 @@ export function App() {
       });
 
       const imageUrl = URL.createObjectURL(loaded.imageBlob);
+      const localAsset = await getPuzzleAsset(loaded.state.id).catch(() => undefined);
+      const resumedWasgijContext: ActiveWasgijContext | undefined =
+        localAsset?.mode === 'wasgij' && localAsset.wasgijMeta
+          ? {
+              twistType: localAsset.wasgijMeta.twistType,
+              clueImageUrl: URL.createObjectURL(localAsset.wasgijMeta.clueImageBlob),
+              boxTagline: localAsset.wasgijMeta.boxTagline,
+              hintsLeaflet: localAsset.wasgijMeta.hintsLeaflet,
+              unlockedHintCount: localAsset.wasgijMeta.unlockedHintCount,
+              solutionRevealed: localAsset.wasgijMeta.solutionRevealed,
+            }
+          : undefined;
+
       const resumedState: PuzzleState = {
         ...loaded.state,
         hasPlayedIntro: true,
@@ -1162,6 +1233,9 @@ export function App() {
           baked,
           initialState: resumedState,
           isSavedToCloud: true,
+          wasgijContext: resumedWasgijContext,
+          wasgijMeta: localAsset?.wasgijMeta,
+          aiMeta: localAsset?.aiMeta,
         };
       });
     } catch (err) {
@@ -1219,7 +1293,7 @@ export function App() {
         settings: nextSettings,
         baked,
       });
-      if (session.mysteryContext) {
+      if (session.mysteryContext || session.wasgijContext) {
         freshState.hasPlayedIntro = true;
       }
 
@@ -1228,6 +1302,17 @@ export function App() {
       }
 
       const imageUrl = URL.createObjectURL(imageBlob);
+      const nextWasgijContext: ActiveWasgijContext | undefined = session.wasgijMeta
+        ? {
+            twistType: session.wasgijMeta.twistType,
+            clueImageUrl: URL.createObjectURL(session.wasgijMeta.clueImageBlob),
+            boxTagline: session.wasgijMeta.boxTagline,
+            hintsLeaflet: session.wasgijMeta.hintsLeaflet,
+            unlockedHintCount: 0,
+            solutionRevealed: false,
+          }
+        : undefined;
+
       latestStateRef.current = freshState;
 
       setSession((prev) => {
@@ -1242,6 +1327,9 @@ export function App() {
           unsavedMeta: session.unsavedMeta,
           mysteryContext: session.mysteryContext,
           mysteryBlob: session.mysteryBlob,
+          wasgijContext: nextWasgijContext,
+          wasgijMeta: session.wasgijMeta,
+          aiMeta: session.aiMeta,
         };
       });
     } finally {
@@ -1330,6 +1418,25 @@ export function App() {
           savedCount={library.length}
           isSavedToCloud={session.isSavedToCloud}
           mysteryContext={session.mysteryContext}
+          wasgijContext={session.wasgijContext}
+          aiMeta={session.aiMeta}
+          onWasgijHintUnlock={(count) => {
+            void updateWasgijMetaProgress(session.id, { unlockedHintCount: count });
+            setSession((prev) =>
+              prev && prev.wasgijContext
+                ? {
+                    ...prev,
+                    wasgijContext: { ...prev.wasgijContext, unlockedHintCount: count },
+                    wasgijMeta: prev.wasgijMeta
+                      ? { ...prev.wasgijMeta, unlockedHintCount: count }
+                      : undefined,
+                  }
+                : prev
+            );
+          }}
+          onWasgijComplete={() => {
+            void updateWasgijMetaProgress(session.id, { solutionRevealed: true });
+          }}
           myMysteryReaction={myMysteryReaction}
           myMysteryReactionStatus={myMysteryReactionStatus}
           onMysteryComplete={(elapsed) => handleMysteryComplete(elapsed)}

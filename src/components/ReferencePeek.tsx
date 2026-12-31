@@ -1,34 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Eye, GripHorizontal, Maximize2, Minimize2, X } from 'lucide-react';
+import { Eye, GripHorizontal, Lightbulb, Maximize2, Minimize2, Sparkles, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
+import type { ActiveWasgijContext } from '../types/puzzle';
 
 interface ReferencePeekProps {
   imageUrl: string;
   title: string;
+  wasgijContext?: ActiveWasgijContext;
+  onWasgijHintUnlock?: (count: 0 | 1 | 2 | 3) => void;
   onGhostOpacityChange: (alpha: number) => void;
 }
 
 /**
- * PRD 3.5 Reference Image Peek:
- * - Press-and-hold thumbnail button overlays a ghosted reference image over the puzzle board.
- * - Quick tap/click opens a movable floating Picture-in-Picture reference window.
+ * PRD 3.5 Reference Image Peek + Wasgij Box Cover Peek:
+ * - Classic mode: press-and-hold overlays a ghosted reference image; quick tap opens floating PiP.
+ * - Wasgij mode: Ghost Overlay is strictly disabled; shows the Box Cover Clue + tagline +
+ *   sequential 3-Hint Folded Leaflet (with 1-step confirmation so players never spoil accidentally).
  */
 export function ReferencePeek({
   imageUrl,
   title,
+  wasgijContext,
+  onWasgijHintUnlock,
   onGhostOpacityChange,
 }: ReferencePeekProps) {
   const { t } = useI18n();
+  const isWasgij = Boolean(wasgijContext);
+  const displayUrl = wasgijContext ? wasgijContext.clueImageUrl : imageUrl;
+
   const [pipOpen, setPipOpen] = useState(false);
   const [pipLarge, setPipLarge] = useState(false);
   const [isHoldingGhost, setIsHoldingGhost] = useState(false);
+  const [confirmingHint, setConfirmingHint] = useState(false);
   const [pipPos, setPipPos] = useState(() => ({
     x: 12,
     y:
       typeof window !== 'undefined'
-        ? Math.max(72, Math.min(window.innerHeight - 260, Math.round(window.innerHeight * 0.42)))
-        : 180,
+        ? Math.max(72, Math.min(window.innerHeight - 300, Math.round(window.innerHeight * 0.34)))
+        : 160,
   }));
 
   const holdTimerRef = useRef<number | null>(null);
@@ -43,6 +53,8 @@ export function ReferencePeek({
   }, [onGhostOpacityChange]);
 
   const handleThumbPointerDown = () => {
+    // Zero-spoiler invariant: never allow press-and-hold Ghost Overlay in Wasgij mode
+    if (isWasgij) return;
     heldTriggeredRef.current = false;
     holdTimerRef.current = window.setTimeout(() => {
       heldTriggeredRef.current = true;
@@ -68,6 +80,7 @@ export function ReferencePeek({
       return;
     }
     setPipOpen((v) => !v);
+    setConfirmingHint(false);
   };
 
   // Drag floating PiP reference window
@@ -92,25 +105,42 @@ export function ReferencePeek({
     };
   }, []);
 
+  const unlockedCount = wasgijContext?.unlockedHintCount ?? 0;
+  const unlockedHints = wasgijContext ? wasgijContext.hintsLeaflet.slice(0, unlockedCount) : [];
+  const nextHintNum = unlockedCount + 1;
+
+  const handleConfirmRevealHint = () => {
+    if (!wasgijContext || unlockedCount >= 3) return;
+    const next = Math.min(3, unlockedCount + 1) as 0 | 1 | 2 | 3;
+    setConfirmingHint(false);
+    onWasgijHintUnlock?.(next);
+  };
+
   return (
     <>
       <button
         type="button"
         id="btn-reference-peek"
-        className={`reference-peek-btn${isHoldingGhost ? ' is-peeking' : ''}${pipOpen ? ' is-active' : ''}`}
+        className={`reference-peek-btn${isHoldingGhost ? ' is-peeking' : ''}${pipOpen ? ' is-active' : ''}${isWasgij ? ' is-wasgij-clue' : ''}`}
         onPointerDown={handleThumbPointerDown}
         onPointerUp={handleThumbPointerUpOrLeave}
         onPointerCancel={handleThumbPointerUpOrLeave}
         onPointerLeave={handleThumbPointerUpOrLeave}
         onContextMenu={(e) => e.preventDefault()}
         onClick={handleThumbClick}
-        title={t('peek.title')}
-        aria-label={t('peek.aria')}
+        title={isWasgij ? t('peek.boxClueTitle') : t('peek.title')}
+        aria-label={isWasgij ? t('peek.boxClueAria') : t('peek.aria')}
       >
-        <img src={imageUrl} alt={title} className="reference-peek-thumb" draggable={false} />
+        <img src={displayUrl} alt={title} className="reference-peek-thumb" draggable={false} />
         <span className="reference-peek-badge">
-          <Eye size={11} />
-          <span className="reference-peek-label">{isHoldingGhost ? t('peek.peeking') : t('peek.peek')}</span>
+          {isWasgij ? <Sparkles size={11} /> : <Eye size={11} />}
+          <span className="reference-peek-label">
+            {isWasgij
+              ? t('peek.boxClue')
+              : isHoldingGhost
+                ? t('peek.peeking')
+                : t('peek.peek')}
+          </span>
         </span>
       </button>
 
@@ -118,7 +148,7 @@ export function ReferencePeek({
         createPortal(
           <div
             id="reference-pip-window"
-            className={`reference-pip${pipLarge ? ' is-large' : ''}`}
+            className={`reference-pip${pipLarge ? ' is-large' : ''}${isWasgij ? ' is-wasgij-pip' : ''}`}
             style={{ left: `${pipPos.x}px`, top: `${pipPos.y}px` }}
           >
             <div
@@ -135,7 +165,7 @@ export function ReferencePeek({
             >
               <span className="reference-pip-title">
                 <GripHorizontal size={14} />
-                <span>{t('peek.reference')}</span>
+                <span>{isWasgij ? t('peek.boxClue') : t('peek.reference')}</span>
               </span>
               <div className="reference-pip-actions">
                 <button
@@ -157,7 +187,67 @@ export function ReferencePeek({
               </div>
             </div>
             <div className="reference-pip-body">
-              <img src={imageUrl} alt={title} draggable={false} />
+              <img src={displayUrl} alt={title} draggable={false} />
+              {wasgijContext && (
+                <div className="wasgij-pip-meta">
+                  <p className="wasgij-pip-tagline">“{wasgijContext.boxTagline}”</p>
+                  <div id="wasgij-hints-leaflet" className="wasgij-hints-leaflet">
+                    <div className="wasgij-hints-head">
+                      <Lightbulb size={13} />
+                      <span>{t('peek.hintsTitle')}</span>
+                      <span className="mono-num wasgij-hints-counter">{unlockedCount}/3</span>
+                    </div>
+
+                    {unlockedHints.length > 0 && (
+                      <ol className="wasgij-hints-list">
+                        {unlockedHints.map((hint, idx) => (
+                          <li key={idx} className="wasgij-hint-item">
+                            <span className="wasgij-hint-num mono-num">{idx + 1}</span>
+                            <span>{hint}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+
+                    {unlockedCount < 3 ? (
+                      confirmingHint ? (
+                        <div className="wasgij-hint-confirm">
+                          <span>{t('peek.confirmHintCopy')}</span>
+                          <div className="wasgij-hint-confirm-actions">
+                            <button
+                              type="button"
+                              id="btn-wasgij-confirm-hint"
+                              className="btn-primary-warm btn-xs"
+                              onClick={handleConfirmRevealHint}
+                            >
+                              {t('peek.confirmReveal')}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost-sm btn-xs"
+                              onClick={() => setConfirmingHint(false)}
+                            >
+                              {t('common.cancel')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          id="btn-wasgij-reveal-hint"
+                          className="wasgij-reveal-hint-btn"
+                          onClick={() => setConfirmingHint(true)}
+                        >
+                          <Lightbulb size={13} />
+                          <span>{t('peek.revealHintBtn', { n: nextHintNum })}</span>
+                        </button>
+                      )
+                    ) : (
+                      <p className="wasgij-hints-done">{t('peek.allHintsRevealed')}</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>,
           document.body

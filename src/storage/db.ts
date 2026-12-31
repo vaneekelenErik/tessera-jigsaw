@@ -78,6 +78,22 @@ export async function deletePuzzle(id: string): Promise<void> {
   ]);
 }
 
+export async function updateWasgijMetaProgress(
+  id: string,
+  patch: { unlockedHintCount?: 0 | 1 | 2 | 3; solutionRevealed?: boolean }
+): Promise<void> {
+  const db = await getDb();
+  const asset = await db.get('puzzle_assets', id);
+  if (!asset?.wasgijMeta) return;
+  await db.put('puzzle_assets', {
+    ...asset,
+    wasgijMeta: {
+      ...asset.wasgijMeta,
+      ...patch,
+    },
+  });
+}
+
 /**
  * Lists all saved puzzles for the "My Puzzles" library, sorted by most recently played.
  */
@@ -98,7 +114,12 @@ export async function listSavedPuzzles(): Promise<PuzzleLibraryEntry[]> {
     if (!asset) continue;
 
     const stats = computeProgressStats(state.pieces);
-    const thumbBlob = asset.thumbnailBlob ?? asset.imageBlob;
+    const isCompleted = state.completed || stats.isComplete;
+    // Zero-spoiler guard: unsolved Wasgij puzzles ALWAYS show the Box Cover clue as their thumbnail
+    const thumbBlob =
+      asset.mode === 'wasgij' && !isCompleted && asset.wasgijMeta?.clueImageBlob
+        ? asset.wasgijMeta.clueImageBlob
+        : asset.thumbnailBlob ?? asset.imageBlob;
     const thumbnailUrl = thumbBlob ? URL.createObjectURL(thumbBlob) : undefined;
 
     entries.push({
@@ -110,13 +131,16 @@ export async function listSavedPuzzles(): Promise<PuzzleLibraryEntry[]> {
       createdAt: asset.createdAt,
       updatedAt: state.updatedAt,
       elapsedSeconds: state.elapsedSeconds,
-      completed: state.completed || stats.isComplete,
+      completed: isCompleted,
       totalPieces: state.pieces.length,
       placedConnections: stats.placedOnBoard,
       progressPercent: state.completed ? 100 : stats.progressPercent,
       rows: state.settings.rows,
       cols: state.settings.cols,
       rotationEnabled: state.settings.rotationEnabled,
+      mode: asset.mode,
+      source: asset.source,
+      complexityTier: asset.templateMeta?.complexityTier ?? asset.aiMeta?.complexityTier,
     });
   }
 
