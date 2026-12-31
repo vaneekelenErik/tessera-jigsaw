@@ -652,6 +652,7 @@ export const en = {
   'tray.footerHintQuickSort': 'Tap pieces to move them into the selected tray.',
   'tray.footerHintTapPlace': 'Tap a piece, then tap anywhere on the board to place it.',
   'tray.footerHintDefault': 'Drag down onto the board, drag onto a tab to sort, or tap to place.',
+  'tray.footerHintRotate': 'Drag down onto the board, drag onto a tab to sort, or tap to turn.',
   'tray.system.corners': 'Corners',
   'tray.system.edges': 'Edges',
   'tray.system.unsorted': 'Unsorted',

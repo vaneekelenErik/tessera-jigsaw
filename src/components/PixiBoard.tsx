@@ -1166,6 +1166,17 @@ export const PixiBoard = forwardRef<PixiBoardHandle, PixiBoardProps>(function Pi
           // ignore if synthetic event
         }
 
+        // A primary touch means no other finger is down: purge stale touch pointers whose
+        // pointerup was swallowed (iOS system gestures), or every later tap becomes a pinch.
+        if (e.pointerType === 'touch' && e.isPrimary && pointers.size > 0) {
+          for (const [id, ptr] of pointers) {
+            if (ptr.type === 'touch' && id !== e.pointerId) pointers.delete(id);
+          }
+          pinchState = null;
+          panState = null;
+          if (dragState && dragState.pointerId !== e.pointerId) cancelActiveDragPeacefully();
+        }
+
         pointers.set(e.pointerId, {
           id: e.pointerId,
           x: e.clientX,

@@ -654,6 +654,7 @@ export const nl: Record<TranslationKey, string> = {
   'tray.footerHintQuickSort': 'Tik op stukjes om ze naar het gekozen bakje te verplaatsen.',
   'tray.footerHintTapPlace': 'Tik op een stukje en daarna ergens op het bord om het te plaatsen.',
   'tray.footerHintDefault': 'Sleep naar het bord, sleep naar een tab om te sorteren of tik om te plaatsen.',
+  'tray.footerHintRotate': 'Sleep naar het bord, sleep naar een tab om te sorteren of tik om te draaien.',
   'tray.system.corners': 'Hoeken',
   'tray.system.edges': 'Randen',
   'tray.system.unsorted': 'Ongesorteerd',

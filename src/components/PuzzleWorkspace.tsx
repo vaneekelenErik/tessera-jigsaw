@@ -30,6 +30,7 @@ import type {
   PieceColorFeature,
   PieceState,
   PuzzleState,
+  RotationAngle,
   Tray,
   TrayDockMode,
 } from '../types/puzzle';
@@ -431,6 +432,25 @@ export function PuzzleWorkspace({
       }
     },
     [commitState, showToast, t, localizeTrayLabel]
+  );
+
+  // Quick tap on a tray piece turns it 90° clockwise (board live refs synced so drag-outs keep the angle)
+  const handleRotateTrayPiece = useCallback(
+    (pieceId: number) => {
+      if (!stateRef.current.settings.rotationEnabled || stateRef.current.completed) return;
+      commitState(
+        (prev) => ({
+          ...prev,
+          pieces: prev.pieces.map((p) =>
+            p.id === pieceId && p.location === 'tray'
+              ? { ...p, rotation: ((p.rotation + 90) % 360) as RotationAngle }
+              : p
+          ),
+        }),
+        true
+      );
+    },
+    [commitState]
   );
 
   // Create custom DIY tray
@@ -898,6 +918,8 @@ export function PuzzleWorkspace({
               onOpenLibrary={user ? () => void handleOpenPuzzles() : undefined}
             />
           }
+          rotationEnabled={puzzleState.settings.rotationEnabled && !puzzleState.completed}
+          onRotateTrayPiece={handleRotateTrayPiece}
           onSelectTapPiece={setSelectedTapPieceId}
           onDragOutPiece={handleDragOutPiece}
           onMovePieceToTray={handleMovePieceToTray}

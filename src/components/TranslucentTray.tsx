@@ -54,6 +54,9 @@ interface TranslucentTrayProps {
   hiddenForIntro?: boolean;
   openOnIntroReveal?: boolean;
   trailingBarAction?: React.ReactNode;
+  /** When true, a quick tap on a tray piece turns it 90° clockwise (unless Tap-to-Place mode is on) */
+  rotationEnabled?: boolean;
+  onRotateTrayPiece?: (pieceId: number) => void;
   onSelectTapPiece: (pieceId: number | null) => void;
   onDragOutPiece: (
     pieceId: number,
@@ -178,6 +181,8 @@ export function TranslucentTray({
   hiddenForIntro = false,
   openOnIntroReveal = true,
   trailingBarAction,
+  rotationEnabled = false,
+  onRotateTrayPiece,
   onSelectTapPiece,
   onDragOutPiece,
   onMovePieceToTray,
@@ -559,13 +564,29 @@ export function TranslucentTray({
         return;
       }
 
-      // Tap-to-Place mode (or tapping a piece selects it for placement, auto-minimizes, and reopens after placement)
+      // Quick tap on a tray piece turns it 90° in place, matching board taps (tray stays open)
+      if (rotationEnabled && !tapToPlaceMode && onRotateTrayPiece) {
+        audioEngine.playRotate();
+        onRotateTrayPiece(piece.id);
+        return;
+      }
+
+      // Tap-to-Place mode (or upright puzzles): tapping selects the piece for placement,
+      // auto-minimizes, and reopens after placement
       audioEngine.playRotate();
       onSelectTapPiece(piece.id);
       pendingAutoReopenRef.current = true;
       setIsOpen(false);
     },
-    [quickSortMode, quickSortDestId, onMovePieceToTray, onSelectTapPiece]
+    [
+      quickSortMode,
+      quickSortDestId,
+      onMovePieceToTray,
+      onSelectTapPiece,
+      rotationEnabled,
+      tapToPlaceMode,
+      onRotateTrayPiece,
+    ]
   );
 
   const handleSubmitNewTray = (e: React.FormEvent) => {
@@ -1301,7 +1322,9 @@ export function TranslucentTray({
                 ? t('tray.footerHintQuickSort')
                 : tapToPlaceMode
                   ? t('tray.footerHintTapPlace')
-                  : t('tray.footerHintDefault')}
+                  : rotationEnabled
+                    ? t('tray.footerHintRotate')
+                    : t('tray.footerHintDefault')}
             </div>
           )}
         </div>
